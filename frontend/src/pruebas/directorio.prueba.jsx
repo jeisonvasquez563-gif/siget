@@ -38,10 +38,10 @@ const lista = () => screen.getByRole('list', { name: 'Instituciones' })
 const ficha = async (nombre) => (await screen.findByRole('article', { name: nombre }))
 
 describe('«Directorio» en el menú', () => {
-  it('queda en «Mi espacio», entre «Iniciar un trámite» y «Mis datos», para la ciudadanía y para el personal', async () => {
+  it('queda en «Mi espacio», entre «Iniciar un trámite» y «Mis documentos», para la ciudadanía y para el personal', async () => {
     const { nav } = await abrirComo('ana.ciudadana')
     const miEspacio = within(nav).getByRole('heading', { name: 'Mi espacio' }).parentElement
-    expect(within(miEspacio).getAllByRole('button').map((b) => b.textContent)).toEqual(['Mis trámites', 'Iniciar un trámite', 'Directorio', 'Mis datos'])
+    expect(within(miEspacio).getAllByRole('button').map((b) => b.textContent)).toEqual(['Mis trámites', 'Iniciar un trámite', 'Directorio', 'Mis documentos', 'Mis datos'])
     expect(agrupar([{ id: 'directorio' }, { id: 'auditoria' }]).map((g) => [g.titulo, g.modulos.map((m) => m.id)])).toEqual([['Mi espacio', ['directorio']], ['Plataforma', ['auditoria']]])
   })
 

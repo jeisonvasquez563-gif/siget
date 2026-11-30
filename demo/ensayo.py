@@ -177,7 +177,7 @@ _, yo = ana.pedir("GET", "/auth/yo/")
 inactividad = yo.get("inactividad_minutos")
 paso(isinstance(inactividad, int) and 1 <= inactividad <= 15, "el servidor informa el tiempo de inactividad (la interfaz no lo escribe a mano)", f"{inactividad} min")
 ids = [m["id"] for m in yo["modulos"]]
-paso(ids == ["mis_tramites", "nuevo_tramite", "directorio", "mis_datos", "seguridad", "mfa"], "su menú es el de la ciudadanía (con el «Directorio» y «Mis datos»)", ids)
+paso(ids == ["mis_tramites", "nuevo_tramite", "directorio", "mis_datos", "mis_documentos", "seguridad", "mfa", "ayuda"], "su menú es el de la ciudadanía (con el «Directorio», «Mis datos», «Mis documentos» y la «Ayuda»)", ids)
 _, lista = ana.pedir("GET", "/tramites/?limite=100")
 # Pasa por nginx de verdad: el 24-nov la ruta nueva /notificaciones/ estaba lista en Django pero nginx no la dejaba pasar (404)
 e, d = ana.pedir("GET", "/notificaciones/?limite=5")
@@ -459,6 +459,18 @@ paso(e == 200 and {"resultados", "total", "limite", "desplazamiento"} <= set(his
 e, _ = saul2.pedir("GET", f"/catalogo/institucion/{mop}/tipos/")  # la única negación nueva de esta sección: saul pasa de 2 a 3 (< 5 en 10 minutos)
 paso(e == 403, "la supervisión no gestiona el catálogo (403)", e)
 
+# --- mis documentos e indicadores de la institución (solo lectura, sin crear nada: la semántica completa la prueban verificar_tramites y verificar_equipo).
+# Todo es 200: no suma ninguna negación del PDP a ninguna cuenta (el detector abre una alerta con 5 en 10 minutos)
+e, mis = ana.pedir("GET", "/tramites/mis-documentos/?limite=5")
+paso(e == 200 and {"resultados", "total", "limite", "desplazamiento"} <= set(mis or {}) and isinstance((mis or {}).get("total"), int)
+     and all(set(d) == {"id", "nombre", "tipo", "tamano", "creado_en", "tramite"} for d in (mis or {}).get("resultados", [])),
+     "Ana ve «Mis documentos»: /tramites/mis-documentos/ atraviesa nginx (solo lo suyo, sin datos del personal)", e)
+CLAVES_INDICADORES = {"institucion", "generado_en", "por_estado", "abiertos", "vencidos", "escalados_abiertos", "sin_asignar", "resueltos_90_dias", "dias_promedio_resolucion", "por_funcionario"}
+for quien, sesion in (("la coordinadora", carla), ("el supervisor", saul2)):
+    e, ind = sesion.pedir("GET", f"/equipo/{mop}/indicadores/")
+    paso(e == 200 and set(ind or {}) == CLAVES_INDICADORES and ind["institucion"] == mop and isinstance(ind["abiertos"], int) and "solicitante" not in json.dumps(ind),
+         f"{quien} ve los indicadores de su institución: /equipo/<id>/indicadores/ atraviesa nginx (solo agregados)", e)
+
 # --- las tres puertas (la semántica completa la prueba verificar_autenticacion; aquí lo observable desde fuera)
 e, lista = ana.pedir("GET", "/auth/instituciones/")
 paso(e == 200 and len(lista) >= 6 and all(set(i) == {"id", "nombre"} for i in lista), "la lista de instituciones de la puerta del personal es pública y solo trae id y nombre", e)
@@ -467,7 +479,7 @@ paso(e == 401 and mala_puerta["codigo"] == "credenciales_invalidas", "una puerta
 e, sin_filtrar = ivan.pedir("POST", "/auth/login/", {"username": "fabio.mop", "password": "contraseña-equivocada-1234", "canal": "ciudadania"})
 paso(e == 401 and sin_filtrar["codigo"] == "credenciales_invalidas" and "acceso_correcto" not in sin_filtrar, "equivocarse de puerta sin credenciales válidas no revela quién es personal de una institución", e)
 
-# --------------------------------------------------------------------------- 7. trámites de la ciudadanía (migración 021)
+# --------------------------------------------------------------------------- 11. trámites de la ciudadanía (migración 021)
 titulo("11. Requisitos, constancia y desistir (sin tocar trámites reales: solo los que el propio ensayo creó)")
 # Ana cerró sesión en la sección 9 (su token quedó revocado): entra de nuevo, lo que además deja su segundo factor reciente para desistir
 e, _ = ana.entrar()

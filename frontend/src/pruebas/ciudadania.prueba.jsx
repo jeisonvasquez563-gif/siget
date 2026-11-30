@@ -126,7 +126,9 @@ describe('la constancia del trámite', () => {
     expect(within(c).getByText('Alcaldía (Municipio de Panamá)')).toBeInTheDocument()
     expect(within(c).getByText('Dirección del terreno').nextElementSibling).toHaveTextContent('Calle 50, edificio Bella Vista, Panamá')
     expect(within(c).getByText('Estado actual')).toBeInTheDocument()
-    expect(within(c).getByText('No se adjuntó ningún documento.')).toBeInTheDocument()
+    // el trámite 39 trae dos documentos en el modo de ejemplo (los agregó «Mis documentos»): la constancia los lista por nombre
+    expect(within(c).getByText('escritura-del-terreno.pdf')).toBeInTheDocument()
+    expect(within(c).getByText('foto-del-lote.jpg')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Imprimir o guardar como PDF' }))
     expect(window.print).toHaveBeenCalledTimes(1)
     await user.click(screen.getByRole('button', { name: /Volver al trámite/ }))
