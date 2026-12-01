@@ -70,7 +70,7 @@ INSERT INTO siget.tipo_tramite (institucion_id, nombre, sla_dias)
   SELECT id, 'p022 tipo ' || right(nombre, 1), 5 FROM siget.institucion WHERE nombre IN ('p022_inst_a', 'p022_inst_b');
 
 INSERT INTO siget.tramite (tipo_tramite_id, institucion_id, solicitante_id, funcionario_asignado_id, estado, fecha_limite, escalado_en, creado_en)
-  SELECT tt.id, tt.institucion_id, c.id, f.id, x.estado, now() + x.limite, CASE WHEN x.escalado THEN now() END, now() - x.antiguedad
+  SELECT tt.id, tt.institucion_id, c.id, f.id, x.estado::siget.estado_tramite, now() + x.limite, CASE WHEN x.escalado THEN now() END, now() - x.antiguedad
     FROM (VALUES ('t1', 'Pendiente',      NULL,          interval '3 days',  false, interval '1 day'),
                  ('t2', 'En Tramitacion', 'p022_func1',  interval '-2 days', false, interval '5 days'),
                  ('t3', 'En Tramitacion', 'p022_func2',  interval '-1 day',  true,  interval '5 days'),

@@ -1,0 +1,16 @@
+# Plataforma final: respaldo verificado, 021 bloque A y ensayo del bloque B con ROLLBACK (30-nov-2026)
+# 2026-11-30 19:10:30  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/c021/paso1.sh
+== 1. Respaldo verificado (pg_dump, restauracion de prueba y comparacion con la base viva)
+OK: tramites_demo-20261130-191030.dump (264144 bytes, 21 tablas), restauración probada y verificada contra la base viva
+copia fuera de la rotacion: pre-021-tramites_demo-20261130-191030.dump  sha256 d57b4016aa1f3821
+== 2. Estado antes (requisitos | sin indicadores | instituciones | demo activos)
+0|t|6|3
+== 3. Migracion 021, bloque A (enum 'Desistido', irreversible e inocuo) (19:10:34)
+ALTER TYPE COMMIT 
+== 4. Ensayo: 021 bloque B y sus pruebas en una sola transaccion que termina en ROLLBACK (19:10:34)
+RESUMEN: 59 de 59 comprobaciones PASAN, 0 FALLAN
+(60 PASA)
+== 5. El ensayo no dejo nada (debe decir 0|t|instituciones|3)
+0|t|6|3
+# código de salida: 0

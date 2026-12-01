@@ -459,12 +459,8 @@ paso(e == 200 and {"resultados", "total", "limite", "desplazamiento"} <= set(his
 e, _ = saul2.pedir("GET", f"/catalogo/institucion/{mop}/tipos/")  # la única negación nueva de esta sección: saul pasa de 2 a 3 (< 5 en 10 minutos)
 paso(e == 403, "la supervisión no gestiona el catálogo (403)", e)
 
-# --- mis documentos e indicadores de la institución (solo lectura, sin crear nada: la semántica completa la prueban verificar_tramites y verificar_equipo).
+# --- indicadores de la institución (solo lectura; «Mis documentos» se comprueba en la sección 11, cuando Ana vuelve a entrar, sin crear nada: la semántica completa la prueban verificar_tramites y verificar_equipo).
 # Todo es 200: no suma ninguna negación del PDP a ninguna cuenta (el detector abre una alerta con 5 en 10 minutos)
-e, mis = ana.pedir("GET", "/tramites/mis-documentos/?limite=5")
-paso(e == 200 and {"resultados", "total", "limite", "desplazamiento"} <= set(mis or {}) and isinstance((mis or {}).get("total"), int)
-     and all(set(d) == {"id", "nombre", "tipo", "tamano", "creado_en", "tramite"} for d in (mis or {}).get("resultados", [])),
-     "Ana ve «Mis documentos»: /tramites/mis-documentos/ atraviesa nginx (solo lo suyo, sin datos del personal)", e)
 CLAVES_INDICADORES = {"institucion", "generado_en", "por_estado", "abiertos", "vencidos", "escalados_abiertos", "sin_asignar", "resueltos_90_dias", "dias_promedio_resolucion", "por_funcionario"}
 for quien, sesion in (("la coordinadora", carla), ("el supervisor", saul2)):
     e, ind = sesion.pedir("GET", f"/equipo/{mop}/indicadores/")
@@ -484,6 +480,11 @@ titulo("11. Requisitos, constancia y desistir (sin tocar trámites reales: solo 
 # Ana cerró sesión en la sección 9 (su token quedó revocado): entra de nuevo, lo que además deja su segundo factor reciente para desistir
 e, _ = ana.entrar()
 paso(e == 200, "Ana vuelve a entrar con su segundo factor", e)
+# «Mis documentos» va aquí y no en la sección 10: Ana cerró sesión en la 9 y su token quedó revocado
+e, mis = ana.pedir("GET", "/tramites/mis-documentos/?limite=5")
+paso(e == 200 and {"resultados", "total", "limite", "desplazamiento"} <= set(mis or {}) and isinstance((mis or {}).get("total"), int)
+     and all(set(d) == {"id", "nombre", "tipo", "tamano", "creado_en", "tramite"} for d in (mis or {}).get("resultados", [])),
+     "Ana ve «Mis documentos»: /tramites/mis-documentos/ atraviesa nginx (solo lo suyo, sin datos del personal)", e)
 # Sin negaciones nuevas del PDP: lo ajeno se oculta por seguridad por filas (404, no pasa por el PDP) y lo demás son 400 y 409 que sí pasan el PDP
 e, publico = ana.pedir("GET", f"/catalogo/tipos-tramite/?institucion={mop}")
 paso(e == 200 and len(publico) >= 1 and all(isinstance(t.get("requisitos"), dict) for t in publico), "el catálogo público lleva los requisitos de cada trámite", e)

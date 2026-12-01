@@ -1,0 +1,11 @@
+# Plataforma final: 021 B, 022 y 023 (ensayo con ROLLBACK, migracion real) y regresion de la base (30-nov-2026)
+# 2026-11-30 19:10:46  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/c021/paso2.sh
+== 6. Migracion 021 bloque B real y sus pruebas
+-- 021 B real (19:10:46): UPDATE 1 UPDATE 1 UPDATE 1 UPDATE 6 UPDATE 3 INSERT 0 3 COMMIT 
+pruebas-ciudadania: 60 PASA, 0 FALLA  RESUMEN: 59 de 59 comprobaciones PASAN, 0 FALLAN
+== 7. Ensayo de la 022 con ROLLBACK, migracion real y pruebas
+ensayo 022: SE CORTO
+ERROR:  column "estado" is of type siget.estado_tramite but expression is of type text
+LINE 2:   SELECT tt.id, tt.institucion_id, c.id, f.id, x.estado, now...
+# código de salida: 1

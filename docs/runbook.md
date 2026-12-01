@@ -2357,6 +2357,8 @@ Aplicado el **26 de noviembre de 2026**, a las 13:22. Evidencia en `docs/sdlc/ev
 
 ## 45. Plataforma final: se retira «Roles y permisos» (sin migración)
 
+**Estado: aplicado en producción el 30 de noviembre de 2026** (registro en 48.9, que cubre juntas las secciones 45 a 48).
+
 Cambio de código, de nginx y de interfaz. **No hay migración**: la base no se toca (la pantalla solo leía el catálogo de PostgreSQL y el PDP).
 
 ### 45.1 Qué cambia
@@ -2390,11 +2392,15 @@ Cambio de código, de nginx y de interfaz. **No hay migración**: la base no se 
 - **Se dejan como opción configurable:** `SIGET_AVISO_DEMOSTRACION` (el aviso «Demostración académica» de la pantalla de acceso; apagado en producción) y, solo en desarrollo, el modo de ejemplo `?mock=`.
 - **Dato de la base (no tocado):** las instituciones MINSA, MOP y MiAmbiente tienen `tipo = 'demostracion'` (migración 005) y de ahí sale la etiqueta «Demostración» de «Iniciar un trámite» (`Tramites.jsx`, que no se toca en este cambio) y de la consola de catálogo; los trámites «Trámite de demostración (MINSA|MOP|MiAmbiente)» (migraciones 005 y 017). Actualización sugerida, como `siget_owner`, **en una migración numerada** (021) con respaldo previo: `UPDATE siget.institucion SET tipo = 'real' WHERE nombre IN ('MINSA','MOP','MiAmbiente');`. Renombrar los trámites exige además cambiar la clave del formulario en `apps/tramites/formulario.py` (`FORMULARIOS["Trámite de demostración (%)"]`, que enlaza por nombre) y la migración 017: hacerlo juntas, no solo con un `UPDATE`.
 
+### 45.6 Registro de la aplicación
+
+Aplicado el **30 de noviembre de 2026**, junto con las secciones 46, 47 y 48, en una sola ventana. El código, el nginx y la interfaz de esta sección se desplegaron en el segundo intento de VM1 (imagen candidata `c73aa6edf514`; nginx de producción sin `politicas`, editado en el mismo inodo, y `/politicas/matriz/` en 404). El registro completo, con la evidencia `docs/sdlc/evidencia/20_final_*`, está en **48.9**.
+
 ---
 
 ## 46. Trámites de la ciudadanía: aplicar la migración 021 (requisitos, constancia y desistir)
 
-**Estado: implementado, sin aplicar en producción.**
+**Estado: aplicado en producción el 30 de noviembre de 2026** (registro en 48.9).
 
 ### 46.1 Qué cambia y en qué orden hay que aplicarlo
 
@@ -2468,9 +2474,13 @@ Con la base migrada: guardar la imagen en uso (`podman tag …:dev …:respaldo-
 5. **Conteos del PDP, la matriz y el simulador:** el PDP queda en **32** acciones (`desistir_tramite` de esta migración y `ver_indicadores_institucion` de la 022); la matriz y el simulador ya no existen (runbook 45).
 6. **Los requisitos se escriben a mano por la coordinación:** son texto de la institución, no un compromiso legal; se muestran como texto plano (nunca HTML).
 
+### 46.9 Registro de la aplicación
+
+Aplicada el **30 de noviembre de 2026**, a las 19:10. El registro completo (respaldo, ensayo, migración real, verificaciones, despliegue y ensayo) está en **48.9**, porque las migraciones 021, 022 y 023 se aplicaron seguidas. Lo propio de la 021: bloque A (valor `Desistido`, irreversible) y bloque B (`UPDATE` de los requisitos y `INSERT` de las transiciones), con **59/59** en el ensayo y en las pruebas de la base. Evidencia: `20_final_respaldo_y_ensayo_021.txt` y `20_final_migraciones.txt`.
+
 ## 47. Mis documentos, indicadores de la institución y ayuda: aplicar la migración 022
 
-**Estado: implementado, sin aplicar en producción.** La migración, `database/pruebas-indicadores.sql` y los pasos nuevos de `verificar_equipo` y `verificar_tramites` se escribieron **sin poder ejecutarlos contra PostgreSQL** (no había una base disponible): se prueban al aplicarla, siguiendo este orden. Si algo falla, revisar primero si es un error de la prueba y no de la base (lección de 40.9 y 44.3).
+**Estado: aplicado en producción el 30 de noviembre de 2026** (registro en 48.9). La migración, `database/pruebas-indicadores.sql` y los pasos nuevos de `verificar_equipo` y `verificar_tramites` se escribieron **sin poder ejecutarlos contra PostgreSQL** (no había una base disponible): se prueban al aplicarla, siguiendo este orden. Si algo falla, revisar primero si es un error de la prueba y no de la base (lección de 40.9 y 44.3).
 
 ### 47.1 Qué cambia y en qué orden hay que aplicarlo
 
@@ -2570,11 +2580,11 @@ Sus decisiones del PDP se capturan en memoria, así que no dejan ninguna negaci�
 
 ### 47.9 Registro de la aplicación
 
-*(Pendiente: completar al aplicar, con fecha, respaldo, resultado del ensayo de la 022, de la migración real, de la regresión, de las verificaciones y del ensayo completo, como en 44.9.)*
+Aplicada el **30 de noviembre de 2026**, a las 19:11. El registro completo está en **48.9**. Lo propio de la 022: el **primer ensayo se cortó** por un error de la prueba y no de la migración (`pruebas-indicadores.sql` dejaba el estado como `text` en un `VALUES`; ver 48.9, punto 3); corregido, el reintento dio **34/34** en el ensayo y **34/34** en las pruebas de la base ya migrada. Evidencia: `20_final_migraciones.txt` y `20_final_migraciones_022_023.txt`.
 
 ## 48. Directorio de instituciones: aplicar la migración 023 (instituciones panameñas reales y sus trámites)
 
-**Estado: implementado, sin aplicar en producción.**
+**Estado: aplicado en producción el 30 de noviembre de 2026** (registro en 48.9).
 
 ### 48.1 Qué cambia y en qué orden hay que aplicarlo
 
@@ -2641,7 +2651,7 @@ Con la base migrada: guardar la imagen en uso (`podman tag localhost/siget-backe
 ### 48.6 Despliegue y ensayo
 
 1. `desplegar.sh` (backend e interfaz). La interfaz nueva con el backend viejo no muestra el «Directorio» (el menú lo calcula el servidor) y lo demás sigue igual.
-2. `demo/ensayo.py`: las secciones 1 a 4 crean ahora sus trámites con el tipo real del MOP, y la 1 suma **4 comprobaciones livianas** (≥ 12 instituciones en el directorio, ninguna de demostración, el catálogo sin «Trámite de demostración» y documentos en cada trámite de la ciudadanía), sin crear datos. El menú de Ana incluye «Directorio». Esperadas: **136** en total (los frentes de los runbook 46, 47 y 48 sumados: 132 con las 117 del 45, las 12 de la 46 y las 3 de la 47, más las 4 de esta sección) (anotar la cifra real al desplegar). No agrega negaciones del PDP (el catálogo público no pasa por el PDP): ninguna cuenta se acerca a las 5 denegaciones en 10 minutos que disparan la alerta.
+2. `demo/ensayo.py`: las secciones 1 a 4 crean ahora sus trámites con el tipo real del MOP, y la 1 suma **4 comprobaciones livianas** (≥ 12 instituciones en el directorio, ninguna de demostración, el catálogo sin «Trámite de demostración» y documentos en cada trámite de la ciudadanía), sin crear datos. El menú de Ana incluye «Directorio». Esperadas: **137** en total (los frentes de los runbook 46, 47 y 48 sumados: 132 con las 117 del 45, las 12 de la 46 y las 3 de la 47, más las 4 de esta sección y una comprobación que se integró con el frente de «Mis documentos»; la cifra real al desplegar fue 137 de 137, ver 48.9). No agrega negaciones del PDP (el catálogo público no pasa por el PDP): ninguna cuenta se acerca a las 5 denegaciones en 10 minutos que disparan la alerta.
 3. Probar a mano: abrir «Directorio», buscar «agua» o «licencia», abrir una institución, leer la ficha y pulsar «Iniciar este trámite»: debe abrir «Iniciar un trámite» con la institución y el trámite elegidos y la tarjeta «Antes de empezar». Con una cuenta del personal, comprobar que en su propia institución solo aparece la nota y no el botón.
 
 ### 48.7 Qué hacer si algo sale mal
@@ -2660,3 +2670,21 @@ Con la base migrada: guardar la imagen en uso (`podman tag localhost/siget-backe
 5. **MOP, MINSA y MiAmbiente tienen un solo trámite para la ciudadanía de partida:** `verificar_tramites` toma el primero (por `id`) de los tipos activos de la ciudadanía de MOP y MINSA, y no depende de cuántos haya: si la coordinación agrega otro, la verificación sigue usando el primero. Los trámites que crean las verificaciones y el ensayo van al primero.
 6. **Los trámites ya iniciados de los tipos de demostración** conservan su copia del formulario y siguen su curso; en el directorio y en «Iniciar un trámite» ya no aparecen.
 7. **El ensayo no es inocuo con la plataforma en marcha:** `demo/ensayo.py` crea trámites reales en el «Permiso de uso de servidumbre vial» del MOP (y una solicitud interinstitucional hacia el MINSA), que desde la 023 es un trámite real con personal que lo atiende. El ensayo completo no debe correrse contra producción salvo en una ventana acordada con las instituciones. Todo trámite que crea lleva el prefijo «[Ensayo] » en el asunto (o en el primer campo de texto del formulario): así se reconocen en la bandeja, en los indicadores y en el escalamiento, y se pueden ignorar o cerrar.
+8. **Los `verificar_*` y el ensayo se escribieron sin una base real y fallaron al primer contacto** (48.9, puntos 3, 5 y 7). Un `verificar_*` que guarda objetos del ORM en memoria debe releerlos (`refresh_from_db`) si un paso anterior los cambia en la base; las pruebas SQL que arman filas con `VALUES` deben convertir el estado con un cast explícito al enum (`x.estado::siget.estado_tramite`); y una comprobación del ensayo debe ir después de que la cuenta que usa vuelva a iniciar sesión.
+
+### 48.9 Registro de la aplicación (secciones 45 a 48)
+
+Aplicado el **30 de noviembre de 2026**, entre las 19:10 y las 19:26, en una sola ventana: la 021, la 022 y la 023, el backend, nginx y la interfaz. Las secciones 45.6, 46.9 y 47.9 remiten a este registro. Evidencia en `docs/sdlc/evidencia/20_final_*`.
+
+1. **VM2, respaldo verificado (19:10):** `tramites_demo-20261130-191030.dump` (21 tablas, restauración probada), copiado como `pre-021-…` (SHA-256 `d57b4016aa1f3821…`). Estado previo: sin `requisitos`, 6 instituciones y 3 tipos de demostración activos (`20_final_respaldo_y_ensayo_021.txt`).
+2. **021:** bloque A aplicado (valor `Desistido` del enum, irreversible). Ensayo del bloque B con `pruebas-ciudadania.sql` en una transacción revertida: **59/59 a la primera**, sin dejar nada. Después, el bloque B real (`UPDATE` de los requisitos y `INSERT` de las transiciones) y las pruebas de la base: **59/59** (`20_final_respaldo_y_ensayo_021.txt` y `20_final_migraciones.txt`).
+3. **022:** el **ensayo se cortó** con `column "estado" is of type siget.estado_tramite but expression is of type text` en `pruebas-indicadores.sql` (el `VALUES` deja el estado como `text`). Era un error de la prueba y no de la migración, y se revirtió solo. Se corrigió con `x.estado::siget.estado_tramite` (commit `f4944ca`). Reintento: ensayo **34/34**, 022 real y pruebas **34/34** (`20_final_migraciones.txt` y `20_final_migraciones_022_023.txt`).
+4. **023:** ensayo **23/23**, migración real (`UPDATE 3`, `UPDATE 3`, `INSERT 0 6` instituciones, `INSERT 0 14` tipos y `INSERT 0 6` interinstitucionales) y pruebas **23/23**. **Regresión de la base:** escalamiento 10/10, notificaciones 36/36, alertas 57/57, catálogo 82/82, ciudadanía 59/59, indicadores 34/34 y directorio 23/23. Estado final: **12 instituciones, 0 tipos de demostración activos** y cada institución con 2 o 3 tipos activos.
+5. **VM1, primer intento (19:11): no se desplegó.** La imagen en uso se guardó como `respaldo-2026-11-30` (`80b081c93383`). `verificar_tramites` falló **10 pasos**, así que `dev` volvió a la imagen anterior (el backend viejo siguió funcionando con la base ya migrada, como preveía 46.1). Los pasos se habían escrito sin una base real y fallaron por tres causas: (a) desde la 021 la política `tramite_desistir` le muestra a la persona sus trámites abiertos, de modo que el cambio de estado prohibido lo frena el disparador con un error y no la seguridad por filas con 0 filas; (b) el conteo total de trámites cambiaba con el contexto de seguridad por filas de cada petición; (c) `_mis_documentos` armaba los datos con una copia en memoria del tipo del MOP cuyo formulario un paso anterior había cambiado en la base («Hay campos que este trámite no tiene»). Corregido en el commit `437c3b1`: `verificar_tramites` **309/309** sobre la imagen candidata (`20_final_verificaciones_y_despliegue.txt`).
+6. **VM1, segundo intento (19:14), las 8 verificaciones a la primera:** `verificar_esquema` OK, `verificar_tramites` 309/309, `verificar_autenticacion` 200/200, `verificar_plataforma` 154/154, `verificar_politicas` 38/38, `verificar_equipo` 163/163, `verificar_auditoria` 34/34 y `verificar_integracion` 15/15. **Backend desplegado** (candidata `c73aa6edf514`, servicios activos, salud 200). **nginx de producción** sin `politicas`, editado en el mismo inodo (51171641), con respaldo `nginx.conf.respaldo-2026-11-30`, `nginx -t` y `reload`: `/politicas/matriz/` da 404 y `/tramites/` sin sesión da 401. **Interfaz** con respaldo `frontend.respaldo-2026-11-30` (`index-ZLZpUDyo.js` responde 200). La inactividad sigue en 2 minutos (`20_final_verificaciones_y_despliegue_2.txt`).
+7. **Ensayo completo:** el de las 19:15 dio **136/137**: falló «Ana ve Mis documentos» con 401, porque Ana cerraba sesión en la sección 9 y la comprobación estaba en la 10 (error de orden del ensayo al integrar el frente C). Se movió después del reingreso de Ana, en la sección 11 (commit `24bf30e`). Segunda corrida a las 19:26, **10 minutos después** para no sumar negaciones del PDP (umbral de 5 en 10 minutos): **137/137** (`20_final_ensayo.txt`). El total esperado es **137** y no 136.
+8. **Alertas:** ninguna nueva; siguen solo las dos abiertas a propósito (`fabio.mop` e `ivan.identidades`), cuyo conteo actualizó el ensayo.
+
+**Volver atrás:** imagen `respaldo-2026-11-30` como `dev` y reiniciar el backend; interfaz desde `frontend.respaldo-2026-11-30`; nginx desde `nginx.conf.respaldo-2026-11-30` (`sudo sh -c 'cat … > /home/siget/config/nginx.conf'` y `nginx -s reload`). La base solo se revierte restaurando `pre-021-…`, perdiendo todo lo posterior; el valor `Desistido` del enum no se quita.
+
+**Lección:** los `verificar_*` que guardan objetos del ORM en memoria deben releerlos (`refresh_from_db`) si un paso anterior los cambia en la base, y las pruebas SQL deben convertir con un cast explícito al enum los estados de los `VALUES`.
