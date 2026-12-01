@@ -6,6 +6,11 @@ Registro cronológico de cada cambio significativo del proyecto. Formato inspira
 
 ## [Sin liberar] — en desarrollo
 
+### Rotación de las credenciales de demostración (runbook 49)
+- **Contraseñas de demostración fuertes:** `sembrar_demo` generaba tres palabras de una lista de 32 más cuatro dígitos (unos 28 bits). Ahora usa `apps/nucleo/credenciales_demo.py`: `xxxx-xxxx-xxxx-xxxx` con un alfabeto de 31 símbolos sin ambiguos (sin 0, O, 1, l ni I), con `secrets`, unos 79 bits (mínimo 75), y pasa la política de contraseñas de la plataforma.
+- **Comando `rotar_cuentas_demo`:** cambia la contraseña y el secreto TOTP (cifrado) de las cuentas de `PERSONAS` que ya existen, deja `mfa_activo` y `mfa_verificado_en` al día, reinicia `mfa_ultimo_paso` y revoca todas sus sesiones, con un evento de seguridad `credenciales_demo_rotadas` por cuenta. No toca trámites, membresías, `siembra.tecnica`, cuentas fuera de `PERSONAS` ni cuentas bloqueadas o suspendidas (las avisa por stderr), ni `intentos_fallidos` ni `bloqueado_hasta`. Todo en una transacción; `--solo` rota un subconjunto; `--ensayo` se revierte y no imprime credenciales. Stdout trae solo las líneas `usuario|descripcion|contrasena|secreto_totp` (mismo formato que `sembrar_demo`); lo demás va a stderr. Sin migración: `app_role` ya tiene los permisos.
+- **Pruebas:** `tests/test_rotar_cuentas_demo.py` (18, sin base de datos); backend 1541. Documentación: runbook 49 y `demo/README.md`.
+
 ### Despliegue (plataforma final en producción, 30-nov)
 - **Migraciones 021, 022 y 023 aplicadas** y código, nginx e interfaz desplegados (runbook 45.6, 46.9, 47.9 y 48.9; evidencia `docs/sdlc/evidencia/20_final_*`):
   - respaldo verificado antes (`tramites_demo-20261130-191030.dump`, 21 tablas, restauración probada) y copia `pre-021-…`;
