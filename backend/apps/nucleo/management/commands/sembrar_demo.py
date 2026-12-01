@@ -23,11 +23,8 @@ from apps.autorizacion import permisos
 from apps.autenticacion.models import Sesion
 from apps.catalogo.models import Institucion, TipoTramite
 from apps.identidad.models import Membresia, Usuario
+from apps.nucleo import credenciales_demo
 from apps.tramites.formulario import datos_de_ejemplo
-
-PALABRAS = ["rio", "cobre", "faro", "canal", "ceiba", "tucan", "isla", "puente", "bahia", "selva", "cerro", "nube",
-            "roble", "ancla", "brisa", "coral", "duna", "estero", "fuerte", "garza", "hamaca", "iguana", "jade",
-            "kiosco", "laguna", "mango", "nispero", "orquidea", "palma", "quetzal", "ribera", "sendero"]
 
 # (usuario, descripción, rol_plataforma, [(institución, rol)], nivel_aseguramiento)
 PERSONAS = [
@@ -50,13 +47,6 @@ PERSONAS = [
 ]
 
 HOST = {"HTTP_HOST": "localhost", "HTTP_X_REAL_IP": "198.51.100.9"}
-
-
-def _contrasena(usuario):
-    while True:
-        c = "-".join(secrets.choice(PALABRAS) for _ in range(3)) + f"-{secrets.randbelow(9000) + 1000}"
-        if not contrasenas.errores_de_contrasena(c, usuario):
-            return c
 
 
 class Command(BaseCommand):
@@ -89,7 +79,7 @@ class Command(BaseCommand):
         for usuario, descripcion, plataforma, membresias, nivel in PERSONAS:
             if Usuario.objects.filter(username=usuario).exists():
                 continue
-            clave, secreto = _contrasena(usuario), mfa.nuevo_secreto()
+            clave, secreto = credenciales_demo.contrasena_nueva(usuario), mfa.nuevo_secreto()
             u = Usuario.objects.create(username=usuario, password_hash=contrasenas.hashear(clave), rol_plataforma=plataforma,
                                        nivel_aseguramiento=nivel, mfa_activo=True, mfa_secreto=mfa.cifrar(settings.SIGET_MFA_KEY, secreto),
                                        mfa_verificado_en=ahora)
