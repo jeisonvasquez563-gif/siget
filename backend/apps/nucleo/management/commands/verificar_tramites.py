@@ -298,7 +298,10 @@ class Command(BaseCommand):
         original_g = tramite(tg).datos
         persona = lambda accion, motivo="Motivo suficientemente largo.": self._bd(ana, [], accion, motivo)  # noqa: E731
         error, filas = persona(lambda: Tramite.objects.filter(pk=tc).update(estado="Aprobado"))
-        self._paso("la persona no cambia el estado de un trámite que no está en subsanación (la seguridad por filas no se lo muestra)", error is None and filas == 0 and tramite(tc).estado == "En Tramitacion")
+        # Desde la 021 la política `tramite_desistir` le muestra sus trámites abiertos (para desistir): el cambio lo frena el disparador
+        # `validar_respuesta_solicitante` con un error, o la seguridad por filas con 0 filas; en ambos casos el estado no cambia
+        self._paso("la persona no cambia el estado de un trámite que no está en subsanación (la base lo rechaza o no se lo muestra)",
+                   (error is not None or filas == 0) and tramite(tc).estado == "En Tramitacion", (error, filas))
         error, filas = persona(lambda: Tramite.objects.filter(pk=tg).update(estado="Rechazado"))
         self._paso("ni siquiera uno en subsanación puede pasarlo a Rechazado", (error is not None or filas == 0) and tramite(tg).estado == "En Subsanacion")
         error, filas = persona(lambda: Tramite.objects.filter(pk=tg).update(funcionario_asignado_id=func_mop.pk))
@@ -876,11 +879,13 @@ class Command(BaseCommand):
         demo = list(TipoTramite.objects.filter(nombre__startswith="Trámite de demostración"))
         self._paso("los tres «Trámite de demostración» siguen en la base, inactivos (no se borraron ni se renombraron)",
                    len(demo) == 3 and not any(t.activo for t in demo), [(t.nombre, t.activo) for t in demo])
-        antes = Tramite.objects.count()
+        marca = timezone.now()
         rechazos = [self._http("post", "/tramites/", tok(ana), {"tipo_tramite": t.pk, "datos": {"asunto": "Intento sobre un trámite inactivo"}}) for t in demo]
+        # Se cuenta lo de Ana sobre esos tipos (y no el total): el contexto de la seguridad por filas cambia con cada petición
+        creados = Tramite.objects.filter(tipo_tramite__in=demo, solicitante=ana, creado_en__gte=marca).count()
         self._paso("y ninguno admite trámites nuevos (400, tipo_tramite_inactivo) ni se crea nada",
-                   all(x.status_code == 400 and x.json().get("codigo") == "tipo_tramite_inactivo" for x in rechazos) and Tramite.objects.count() == antes,
-                   [x.status_code for x in rechazos])
+                   all(x.status_code == 400 and x.json().get("codigo") == "tipo_tramite_inactivo" for x in rechazos) and creados == 0,
+                   ([(x.status_code, x.json().get("codigo")) for x in rechazos], creados))
 
     def _recorrer(self):
         mop = Institucion.objects.get(nombre="MOP")
@@ -1157,8 +1162,13 @@ class Command(BaseCommand):
                 transaction.set_rollback(False)
                 return r.json().get("id") if r.status_code == 201 else None
 
+            rechazos_preparacion = []
+
             def tramite_de(persona, tipo):
+                tipo.refresh_from_db()  # un paso anterior pudo cambiar su formulario en la base: se arman los datos con el vigente
                 r = self._http("post", "/tramites/", tok(persona), {"tipo_tramite": tipo.pk, "datos": datos_de_ejemplo(tipo.formulario)})
+                if r.status_code != 201:
+                    rechazos_preparacion.append((persona.username, tipo.pk, r.status_code, r.json()))
                 return r.json().get("id")
 
             t_ana, t_beto = tramite_de(ana, tipo_mop), tramite_de(beto, tipo_mop)
@@ -1166,7 +1176,7 @@ class Command(BaseCommand):
             d_ana = [subir(ana, t_ana, "mis-docs-ana-1.pdf"), subir(ana, t_ana, "mis-docs-ana-2.pdf")]
             d_beto = subir(beto, t_beto, "mis-docs-beto.pdf")
             d_func = subir(func_mop, t_func, "mis-docs-func.pdf")
-            self._paso("(preparación) los trámites y los documentos de la prueba se crearon", all([t_ana, t_beto, t_func, *d_ana, d_beto, d_func]), (t_ana, t_beto, t_func))
+            self._paso("(preparación) los trámites y los documentos de la prueba se crearon", all([t_ana, t_beto, t_func, *d_ana, d_beto, d_func]), (t_ana, t_beto, t_func, rechazos_preparacion))
 
             r = self._http("get", ruta, tok(ana))
             cuerpo = r.json() if r.status_code == 200 else {}
