@@ -1,0 +1,23 @@
+# Plataforma final: 022 y 023 (ensayo con ROLLBACK, migracion real) y regresion de la base (30-nov-2026)
+# 2026-11-30 19:11:18  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/c021/paso2b.sh
+== 7. Ensayo de la 022 con ROLLBACK, migracion real y pruebas
+ensayo 022: 35 PASA, 0 FALLA  RESUMEN: 34 de 34 comprobaciones PASAN, 0 FALLAN
+-- 022 real (19:11:20): COMMIT 
+pruebas-indicadores: 35 PASA, 0 FALLA  RESUMEN: 34 de 34 comprobaciones PASAN, 0 FALLAN
+== 8. Ensayo de la 023 con ROLLBACK, migracion real y pruebas
+ensayo 023: 24 PASA, 0 FALLA  RESUMEN: 23 de 23 comprobaciones PASAN, 0 FALLAN
+-- 023 real (19:11:20): UPDATE 3 UPDATE 3 INSERT 0 6 INSERT 0 14 INSERT 0 6 COMMIT 
+pruebas-directorio: 24 PASA, 0 FALLA  RESUMEN: 23 de 23 comprobaciones PASAN, 0 FALLAN
+== 9. Regresion de todas las pruebas de la base
+escalamiento: 10 PASA, 0 FALLA  
+notificaciones: 36 PASA, 0 FALLA  
+alertas: 58 PASA, 0 FALLA  RESUMEN: 57 de 57 comprobaciones PASAN, 0 FALLAN
+catalogo: 83 PASA, 0 FALLA  RESUMEN: 82 de 82 comprobaciones PASAN, 0 FALLAN
+ciudadania: 60 PASA, 0 FALLA  RESUMEN: 59 de 59 comprobaciones PASAN, 0 FALLAN
+indicadores: 35 PASA, 0 FALLA  RESUMEN: 34 de 34 comprobaciones PASAN, 0 FALLAN
+directorio: 24 PASA, 0 FALLA  RESUMEN: 23 de 23 comprobaciones PASAN, 0 FALLAN
+== 10. Estado final (requisitos | sin indicadores | instituciones | demo activos)
+1|f|12|0
+tipos activos por institucion: Alcaldía (Municipio de Panamá)=2, AMPYME=2, ATTT=3, IDAAN=3, MEDUCA=2, MiAmbiente=2, Ministerio de Comercio e Industrias (Panamá Emprende)=3, Ministerio Público / 311=2, MINSA=2, MOP=2, Municipio de San Miguelito=3, Registro Público de Panamá=3
+# código de salida: 0
