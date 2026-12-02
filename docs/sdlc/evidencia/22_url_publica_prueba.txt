@@ -1,0 +1,20 @@
+# URL publica por Tailscale Funnel: certificado valido, cabeceras e IP real del cliente
+# 2026-12-02 18:55:53  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/c039/prueba-publica-oculta.sh
+== DNS publico (dns.google): "data":"209.177.145.137" "data":"199.38.181.54" 
+== Por el ingreso publico de Funnel (209.177.145.137), certificado validado por el sistema
+/salud/ -> 200 (verificacion TLS: 0, 0 = valido)
+HTTP/1.1 200 OK
+Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+Strict-Transport-Security: max-age=31536000; includeSubDomains
+/tramites/ sin sesion -> 401 (esperado 401)
+== Lo que ve nginx en VM1 (la IP real del cliente, no la de la VM)
+IP publica de esta PC: <IP publica de la PC, oculta>
+# Funnel on:
+#     - https://siget-app-backend.tail2b0d88.ts.net
+https://siget-app-backend.tail2b0d88.ts.net (Funnel on)
+|-- / proxy https+insecure://127.0.0.1:8443
+<IP publica de la PC, oculta> - - [02/Dec/2026:23:55:55 +0000] "GET /salud/ HTTP/2.0" 200 15 "-" "curl/8.19.0"
+<IP publica de la PC, oculta> - - [02/Dec/2026:23:55:56 +0000] "HEAD / HTTP/2.0" 200 0 "-" "curl/8.19.0"
+<IP publica de la PC, oculta> - - [02/Dec/2026:23:55:57 +0000] "GET /tramites/ HTTP/2.0" 401 65 "-" "curl/8.19.0"
+# código de salida: 0

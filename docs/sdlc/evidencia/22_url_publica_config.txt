@@ -1,0 +1,31 @@
+# Preparacion de la URL publica: nombre ts.net, IP real desde Funnel, registro con invitacion y aviso
+# 2026-12-02 18:44:57  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/c039/paso-url.sh
+== 1. Respaldos
+unidad y nginx.conf respaldados (respaldo-2026-12-02-url)
+== 2. nginx: nombre publico en el map y la IP real del cliente desde el proxy local de Funnel
+   35a36,40
+   >     # Funnel: tailscaled entrega el trafico publico desde la propia VM (por la red del pod se ve como 192.168.159.137).
+   >     # Solo desde esa direccion se acepta X-Forwarded-For; se toma la ultima entrada, la que agrega tailscaled.
+   >     set_real_ip_from 192.168.159.137/32;
+   >     real_ip_header X-Forwarded-For;
+   > 
+   46a52
+   >         siget-app-backend.tail2b0d88.ts.net siget-app-backend.tail2b0d88.ts.net;
+nginx recargado (inodo 51171641 -> 51171641)
+== 3. Backend: nombre publico, registro con invitacion y aviso de demostracion academica
+   29c29
+   < Environment=SIGET_ALLOWED_HOSTS=192.168.159.137,192.168.100.10,100.104.206.118,app-backend,localhost
+   ---
+   > Environment=SIGET_ALLOWED_HOSTS=192.168.159.137,192.168.100.10,100.104.206.118,app-backend,localhost,siget-app-backend.tail2b0d88.ts.net
+   30a31,32
+   > Environment=SIGET_REGISTRO=invitacion
+   > Environment=SIGET_AVISO_DEMOSTRACION=true
+servicios: active active active 
+Host localhost -> /salud/ 200
+Host siget-app-backend.tail2b0d88.ts.net -> /salud/ 200
+Host 100.104.206.118 -> /salud/ 200
+Host inventado.example -> /salud/ 421
+entorno: invitacion true 2 
+listo
+# código de salida: 0
