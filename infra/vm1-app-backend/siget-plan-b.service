@@ -1,0 +1,19 @@
+# Plan B de la URL publica (runbook 50): tunel rapido de Cloudflare hacia nginx. NO se habilita al arrancar:
+# se prende a mano solo si Funnel no se puede usar.   Prender: sudo systemctl start siget-plan-b
+# URL: sudo journalctl -u siget-plan-b -o cat | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
+# Apagar: sudo systemctl stop siget-plan-b   (la URL cambia cada vez que se prende)
+[Unit]
+Description=SIGET plan B: tunel rapido de Cloudflare hacia nginx
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+# El Host que llega a nginx es el nombre publico ya permitido (el map de nginx y SIGET_ALLOWED_HOSTS lo aceptan)
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --url https://127.0.0.1:8443 --no-tls-verify --http-host-header siget-app-backend.tail2b0d88.ts.net
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=

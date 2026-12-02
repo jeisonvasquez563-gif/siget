@@ -2742,3 +2742,97 @@ Necesita `UPDATE` de `password_hash`, `mfa_secreto`, `mfa_activo`, `mfa_ultimo_p
 4. **Tres códigos o contraseñas incorrectas bloquean la cuenta 5 minutos** (ver `demo/README.md`): al terminar, probar cada cuenta una sola vez.
 5. **`sembrar_demo` sigue siendo idempotente:** no rota cuentas existentes; para eso está `rotar_cuentas_demo`. Las cuentas que cree de ahora en adelante ya salen con el generador nuevo.
 6. **Pruebas:** `backend/tests/test_rotar_cuentas_demo.py` (generador y comando contra una base en memoria, sin PostgreSQL, como el resto del CI). Lo que depende de la base real (permisos de `app_role`) lo comprueba el `--ensayo` del paso 1.
+
+### 49.6 Aplicado en producción el 2 de diciembre de 2026
+
+Con aprobación de Jeison. Evidencia: `docs/sdlc/evidencia/21_rotacion_despliegue.{txt,png}` y `21_rotacion_ensayo.{txt,png}`.
+
+1. **Imagen:** la anterior, `c73aa6edf514`, quedó guardada como `localhost/siget-backend:respaldo-2026-12-02`; la nueva, con `rotar_cuentas_demo`, es `6c40892d3112`. Para volver atrás: etiquetar el respaldo como `dev` y reiniciar el backend.
+2. **Verificaciones contra la base real (las 8, todas revertidas):** `verificar_tramites` 309, `verificar_autenticacion` 200, `verificar_plataforma` 154, `verificar_politicas` 38, `verificar_equipo` 163, `verificar_auditoria` 34, `verificar_integracion` 15 y `verificar_esquema` OK.
+3. **Ensayo de la rotación:** `rotar_cuentas_demo --ensayo` dijo «se rotarían 15 cuenta(s)» y 0 líneas con credenciales en su salida.
+4. **Rotación real:** 15 cuentas. La salida viajó por SSH directo a `demo-local/siembra.local.txt`, con stdout sin pasar por `ejecutar-comando.sh` (no queda nada en VM1, ni siquiera el archivo temporal del paso 49.3).
+5. **Ensayo completo:** **137/137** con las credenciales nuevas.
+6. **Comprobación de las credenciales:** la contraseña vieja da `401 credenciales_invalidas`; la nueva da `401 mfa_requerido` (pide el segundo factor, como debe).
+7. **Gotcha:** justo después del ensayo completo, el inicio de sesión devuelve **429** durante un rato (límite de tasa por IP). Hay que esperar unos 90 segundos antes de probar a mano.
+
+## 50. URL pública para la evaluación (Tailscale Funnel)
+
+Cierra el plan de [`abrir-a-internet.md`](./abrir-a-internet.md). La plataforma queda accesible desde cualquier navegador, sin Tailscale y sin instalar la CA del proyecto, en:
+
+**https://siget-app-backend.tail2b0d88.ts.net**
+
+Evidencia: `docs/sdlc/evidencia/22_url_publica_config.{txt,png}` y `22_url_publica_prueba.{txt,png}`. Aplicado el 2 de diciembre de 2026.
+
+### 50.1 Qué se decidió y qué se aprobó
+
+- Jeison aprobó **Funnel y HTTPS en la consola de Tailscale** (tailnet `tail2b0d88.ts.net`, nodo `siget-app-backend`, Tailscale 1.104.7).
+- Abierta **para la evaluación**; registro **solo con invitación**; credenciales de demostración **rotadas** (sección 49), no suspendidas.
+
+### 50.2 Funnel en VM1
+
+```bash
+sudo tailscale funnel --bg https+insecure://127.0.0.1:8443    # publicar (persiste tras reinicios)
+sudo tailscale funnel status                                  # estado
+sudo tailscale funnel --https=443 off                         # apagar
+```
+
+`https+insecure` es porque nginx presenta el certificado de la CA interna (el nombre público no figura en él): Funnel no valida ese tramo local. El certificado que ve el visitante es el público de Tailscale, y el TLS lo termina la propia VM, no los relays.
+
+### 50.3 nginx de producción
+
+Archivo `/home/siget/config/nginx.conf`, editado **en el mismo inodo** (`cat … >`, no `mv`, para que el contenedor siga viendo el archivo; inodo 51171641 antes y después). Respaldo: `nginx.conf.respaldo-2026-12-02-url`. Dos cambios, ya reflejados en `infra/podman/vm1-app-backend/nginx.conf`:
+
+- Después de `limit_req_status 429;`: `set_real_ip_from 192.168.159.137/32;` y `real_ip_header X-Forwarded-For;`.
+- El nombre `siget-app-backend.tail2b0d88.ts.net` en el `map $host $host_permitido`.
+
+**Motivo del primero:** con podman rootless, las conexiones de tailscaled a `127.0.0.1:8443` le llegan a nginx como `192.168.159.137`. Sin esto, todos los visitantes públicos compartirían una IP para los límites de tasa y el bloqueo por intentos, y un solo atacante dejaría sin servicio a todos. Solo se confía en esa dirección (la propia VM), y se toma la **última** entrada de `X-Forwarded-For` (sin `real_ip_recursive`), que es la que agrega tailscaled; lo que mande el cliente antes no cuenta.
+
+### 50.4 Backend
+
+Unidad `siget-backend.container` (respaldo `siget-backend.container.respaldo-2026-12-02-url.bak`), tres cambios, también en `infra/`:
+
+- el nombre público en `SIGET_ALLOWED_HOSTS`;
+- `SIGET_REGISTRO=invitacion`;
+- `SIGET_AVISO_DEMOSTRACION=true`.
+
+### 50.5 Pruebas
+
+- `Host` con el nombre `ts.net` → `/salud/` 200; `Host` inventado → **421**.
+- Por el ingreso público de Funnel (209.177.145.137): `/salud/` 200 con certificado válido para el sistema (`ssl_verify` 0), `Strict-Transport-Security` y `Content-Security-Policy` presentes, y `/tramites/` sin sesión **401**.
+- nginx registró la **IP pública real del cliente**, no la de la VM.
+- Inicio de sesión con contraseña y TOTP por la URL pública → **200**.
+- Se emitió **una invitación** para el profesor, con vencimiento a 7 días. El código está solo en `demo-local/` (fuera de git).
+
+### 50.6 Observación
+
+A los pocos segundos de abrirse llegaron **escáneres de internet**: el nombre aparece en los registros públicos de certificados (Certificate Transparency). Confirma que el registro por invitación y la IP real eran necesarios.
+
+### 50.7 Riesgos y operación
+
+1. **Solo funciona con la PC y las VMs encendidas.**
+2. La inactividad sigue en **2 minutos**.
+3. Una red que filtre `*.ts.net` o las IP de ingreso de Tailscale bloquearía el acceso. **Plan B:** un quick tunnel de Cloudflare (URL efímera, el TLS se descifra en Cloudflare).
+4. Al terminar la evaluación: apagar con `sudo tailscale funnel --https=443 off`.
+5. Volver atrás en la configuración: restaurar `nginx.conf.respaldo-2026-12-02-url` y `siget-backend.container.respaldo-2026-12-02-url.bak` y aplicar: `systemctl --user daemon-reload`, reiniciar `siget-backend.service` y, para nginx, `nginx -t` seguido de `nginx -s reload` dentro de `siget-nginx` (como en la instalación).
+
+### 50.8 Plan B: túnel rápido de Cloudflare (preparado y apagado)
+
+Por si una red (por ejemplo, la de la universidad) filtra `*.ts.net`. Preparado el 2 de diciembre de 2026 con aprobación de Jeison.
+
+- **Instalación:** `cloudflared` 2026.11.2 desde el repositorio oficial `pkg.cloudflare.com`, con `gpgcheck=1` (firma RSA/SHA512, clave `8a682d308d4e5e73`).
+- **Unidad del sistema:** `/etc/systemd/system/siget-plan-b.service`.
+  - `DynamicUser=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `NoNewPrivileges=yes` y sin capacidades.
+  - **No tiene `[Install]`**, así que no se puede habilitar al arrancar (`is-enabled` = `static`).
+  - Ejecuta `cloudflared tunnel --no-autoupdate --url https://127.0.0.1:8443 --no-tls-verify --http-host-header siget-app-backend.tail2b0d88.ts.net`.
+  - Con el Host forzado al nombre público ya permitido, no hubo que tocar ni nginx ni `SIGET_ALLOWED_HOSTS`.
+- **Uso:**
+  - Prender: `sudo systemctl start siget-plan-b`.
+  - URL: `sudo journalctl -u siget-plan-b -o cat | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1`.
+  - Apagar: `sudo systemctl stop siget-plan-b`.
+  - **La URL cambia cada vez que se prende.**
+- **Prueba del 2-dic-2026:**
+  - `/salud/` respondió 200 con certificado válido;
+  - HSTS y CSP llegaron intactos y `/tramites/` sin sesión respondió 401;
+  - nginx registró la IP pública real del cliente: Cloudflare la agrega en `X-Forwarded-For` y el `set_real_ip_from 192.168.159.137/32` de 50.3 la toma;
+  - apagado: la URL responde 530.
+- **Diferencias con Funnel:** el TLS público lo termina Cloudflare, que ve el tráfico descifrado y se interpone en una prueba de penetración (su protección puede filtrar ataques). Por eso es solo un respaldo.

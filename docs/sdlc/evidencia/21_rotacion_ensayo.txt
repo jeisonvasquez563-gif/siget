@@ -1,0 +1,19 @@
+# Ensayo completo con las credenciales rotadas
+# 2026-12-02 18:38:31  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/c021/ensayo.sh
+== 16. Ensayo completo contra produccion (18:38)
+== 0. Preparación: servidores, certificado, hora y seguridad de la puerta
+== 1. Ana (ciudadana): login, menú, iniciar un trámite, historial
+== 2. Fabio (funcionario del MOP): bandeja, cambiar estado, conflicto de interés
+== 3. Saúl (supervisor): reasignar y equipo
+== 3b. Subsanación: Ana crea con datos, Fabio pide corregir con un motivo, Ana responde y Fabio aprueba
+== 4. Félix (MINSA) y Carla (coordinadora)
+== 5. Ines (operadora de infraestructura): su menú y el acceso negado
+== 6. Aldo (auditor): consola de auditoría
+== 7. Segundo factor: verificar y comprobar que un código no se reutiliza
+== 8. Rutas de «Roles y permisos» retiradas
+== 9. Cierre de sesión y token
+== 10. Consolas de plataforma, control dual y recuperación de contraseña
+== 11. Requisitos, constancia y desistir (sin tocar trámites reales: solo los que el propio ensayo creó)
+ENSAYO: 137 de 137 comprobaciones correctas
+# código de salida: 0

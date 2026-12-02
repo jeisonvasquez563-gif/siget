@@ -1,0 +1,23 @@
+# Despliegue del backend con rotar_cuentas_demo: verificaciones y ensayo de la rotacion
+# 2026-12-02 18:36:43  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/c039/paso.sh
+== 1. Imagen en uso guardada para volver atras
+respaldo-2026-12-02 -> c73aa6edf514
+== 2. Imagen nueva de develop y verificaciones contra la base real (todas se revierten)
+verificar_esquema: alerta_seguridad: OK
+verificar_tramites: 309 de 309 pasos correctos; no quedó ningún dato (transacción revertida).
+verificar_autenticacion: 200 de 200 pasos correctos; no quedó ningún dato (transacción revertida).
+verificar_plataforma: 154 de 154 pasos correctos; no quedó ningún dato (transacción revertida).
+verificar_politicas: 38 de 38 pasos correctos; no quedó ningún dato (transacción revertida).
+verificar_equipo: 163 de 163 pasos correctos; no quedó ningún dato (transacción revertida).
+verificar_auditoria: 34 de 34 pasos correctos; no quedó ningún dato (transacción revertida).
+verificar_integracion: 15 de 15 pasos correctos; no quedó ningún dato (transacción revertida).
+rotar_cuentas_demo --ensayo: ensayo: se rotarían 15 cuenta(s)
+# ENSAYO: todo se revirtió, no quedó ningún dato
+ensayo: se rotarían 15 cuenta(s)
+lineas con credenciales en el ensayo (esperado 0): 0
+== 3. Despliegue del backend (imagen 6c40892d3112)
+servicios: active active active  salud: 200
+imagen en uso: 6c40892d3112   inactividad: 2
+todo desplegado
+# código de salida: 0

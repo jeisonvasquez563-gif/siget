@@ -1,8 +1,8 @@
-# Abrir SIGET a internet (pendiente)
+# Abrir SIGET a internet
 
-**Estado: aplazado el 21 de octubre de 2026.** El análisis está hecho y las decisiones, sin tomar. Este documento deja todo listo para retomarlo sin repetir la investigación. Hoy la plataforma solo es accesible desde la red de VMware (`192.168.159.137`) y por la red privada Tailscale del proyecto (`100.104.206.118`); ver [`como-abrir-la-plataforma.md`](./como-abrir-la-plataforma.md).
+**Estado: hecho el 2 de diciembre de 2026.** La plataforma está abierta para la evaluación en **https://siget-app-backend.tail2b0d88.ts.net** con Tailscale Funnel. Lo aplicado, las pruebas y la operación están en el [runbook, sección 50](./runbook.md). Este documento conserva el análisis y las alternativas. El acceso por la red de VMware (`192.168.159.137`) y por la tailnet (`100.104.206.118`) sigue funcionando; ver [`como-abrir-la-plataforma.md`](./como-abrir-la-plataforma.md).
 
-**Objetivo:** que cualquier computador con internet pueda abrir un enlace `https://…` y usar SIGET, sin instalar la CA del proyecto ni estar en la tailnet.
+**Objetivo (cumplido):** que cualquier computador con internet pueda abrir un enlace `https://…` y usar SIGET, sin instalar la CA del proyecto ni estar en la tailnet.
 
 ## 1. Opciones
 
@@ -27,29 +27,31 @@ Abrir SIGET a internet cambia el modelo de amenazas. Estos puntos son específic
 7. **Vigilancia:** la consola de auditoría ya muestra los inicios de sesión fallidos; durante la ventana pública conviene revisarla. Una alerta automática ante ráfagas sigue pendiente (ZT-8).
 8. **Ventana acotada:** abierta solo durante la presentación y apagada después.
 
-## 3. Plan propuesto (Funnel, ventana acotada)
+## 3. Plan y pasos hechos (Funnel)
 
-| # | Paso | Quién |
-|---|---|---|
-| 1 | Decidir las preguntas de la sección 4 | Jeison |
-| 2 | Respaldo de la base (runbook 32.2) y, si se decide, actualizar y reiniciar las VMs | Operador de las VMs |
-| 3 | nginx: leer la IP real del cliente desde el proxy; límites de tasa por esa IP. **Preparado** (bloque comentado en `nginx.conf`): falta confirmar la IP y la cabecera del proxy elegido | Backend / infraestructura |
-| 4 | Variable `SIGET_REGISTRO` (cerrado / con invitación / abierto) y pruebas del registro. **Hecho** (PT-2, migración 014) | Backend |
-| 5 | Nuevo nombre en `SIGET_ALLOWED_HOSTS` (y en el `map` de nombres permitidos de `nginx.conf`) y aviso de «demostración académica» en la interfaz. **El aviso está hecho** (`SIGET_AVISO_DEMOSTRACION=true`) | Backend y frontend |
-| 6 | Rotar o suspender las cuentas de demostración y crear las del público | Operador de las VMs |
-| 7 | Habilitar MagicDNS, HTTPS y Funnel en la consola de Tailscale (requiere sesión de la persona dueña de la tailnet) | Jeison |
-| 8 | En VM1, publicar con Funnel hacia nginx (`https+insecure://127.0.0.1:8443`, por el certificado de la CA interna) y **confirmar la sintaxis con la documentación vigente** | Operador de las VMs |
-| 9 | Probar desde un celular con datos móviles: abre, TLS válido, login con segundo factor, límites de tasa por IP real, bloqueo de una cuenta que no afecte a otras | Equipo |
-| 10 | Documentar en el runbook y apagar al terminar (`tailscale funnel` en modo apagado) | Operador de las VMs |
+| # | Paso | Quién | Estado |
+|---|---|---|---|
+| 1 | Decidir las preguntas de la sección 4 | Jeison | Hecho (sección 4) |
+| 2 | Respaldo de la base (runbook 32.2) y, si se decide, actualizar y reiniciar las VMs | Operador de las VMs | Hecho el 30-nov (respaldo verificado antes de la 021) |
+| 3 | nginx: leer la IP real del cliente desde el proxy; límites de tasa por esa IP. `set_real_ip_from 192.168.159.137/32` y `X-Forwarded-For` (runbook 50.3) | Backend / infraestructura | **Hecho** (activo en producción y en `nginx.conf`) |
+| 4 | Variable `SIGET_REGISTRO` (cerrado / con invitación / abierto) y pruebas del registro. **Hecho** (PT-2, migración 014) | Backend | **Hecho** |
+| 5 | Nuevo nombre en `SIGET_ALLOWED_HOSTS` (y en el `map` de nombres permitidos de `nginx.conf`) y aviso de «demostración académica» en la interfaz. **El aviso está hecho** (`SIGET_AVISO_DEMOSTRACION=true`) | Backend y frontend | **Hecho** |
+| 6 | Rotar o suspender las cuentas de demostración y crear las del público | Operador de las VMs | **Hecho** (rotadas, runbook 49.6) |
+| 7 | Habilitar MagicDNS, HTTPS y Funnel en la consola de Tailscale (requiere sesión de la persona dueña de la tailnet) | Jeison | **Hecho** |
+| 8 | En VM1, publicar con Funnel hacia nginx (`https+insecure://127.0.0.1:8443`, por el certificado de la CA interna) y **confirmar la sintaxis con la documentación vigente** | Operador de las VMs | **Hecho** (`sudo tailscale funnel --bg https+insecure://127.0.0.1:8443`) |
+| 9 | Probar desde un celular con datos móviles: abre, TLS válido, login con segundo factor, límites de tasa por IP real, bloqueo de una cuenta que no afecte a otras | Equipo | Hecho desde internet con curl (certificado, cabeceras, IP real, 401) y login con TOTP; falta repetirlo desde un celular con datos móviles |
+| 10 | Documentar en el runbook y apagar al terminar (`tailscale funnel` en modo apagado) | Operador de las VMs | Documentado en el runbook 50; falta apagarlo al terminar la evaluación (`sudo tailscale funnel --https=443 off`) |
 
-**Criterios de «listo»:** desde internet se abre sin advertencias; un intento de fuerza bruta desde una IP no bloquea a las demás; con el registro cerrado no se crean cuentas; el ensayo (`demo/ensayo.py`) sigue en el número vigente (112 de 112 al 24-nov-2026); y se puede apagar en un solo comando.
+**Criterios de «listo»:** desde internet se abre sin advertencias; un intento de fuerza bruta desde una IP no bloquea a las demás; con el registro cerrado no se crean cuentas; el ensayo (`demo/ensayo.py`) sigue en el número vigente (137 de 137 al 2-dic-2026); y se puede apagar en un solo comando.
 
-## 4. Decisiones pendientes
+## 4. Decisiones tomadas
 
-1. ¿Tailscale Funnel (recomendada) o Cloudflare Tunnel (requiere un dominio)?
-2. ¿Abierto de forma **permanente** o **solo durante la presentación**?
-3. ¿Registro **cerrado**, o abierto **con código de invitación**?
-4. ¿Se **rotan** las contraseñas de las cuentas de demostración por unas largas, o se **suspenden** y se crean cuentas nuevas para el público?
+1. **Tailscale Funnel** (no Cloudflare Tunnel). Jeison aprobó Funnel y HTTPS en la consola de la tailnet `tail2b0d88.ts.net`.
+2. **Abierta para la evaluación** (no permanente): se apaga al terminar.
+3. **Registro con invitación** (`SIGET_REGISTRO=invitacion`). Se emitió una invitación para el profesor, con vencimiento a 7 días; el código está solo en `demo-local/`.
+4. **Credenciales rotadas, no suspendidas:** las 15 cuentas de demostración tienen contraseña y TOTP nuevos (runbook 49.6).
+
+Quedó resuelto el punto 2.1: nginx confía solo en `192.168.159.137/32` (la propia VM, desde donde llega tailscaled) y toma la última entrada de `X-Forwarded-For`, la que agrega tailscaled (runbook 50.3). Y se confirmó la vigilancia que se esperaba: a los segundos de publicarse llegaron escáneres de internet.
 
 ## 5. Fuentes
 
