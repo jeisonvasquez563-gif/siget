@@ -2,7 +2,7 @@
 
 Guía paso a paso para **abrir, probar y operar** SIGET: desde encender las máquinas virtuales hasta iniciar sesión con cada rol. Sirve para cualquier integrante del equipo. La presentación al profesor tiene su propia guía: [`demo-guion.md`](./demo-guion.md).
 
-> **Resumen en tres líneas:** enciende VM1 y VM2 → instala la CA del proyecto una sola vez → abre **https://192.168.159.137:8443** e inicia sesión con una cuenta de demostración y su código del segundo factor.
+> **Resumen en tres líneas:** la forma más simple es abrir **https://siget-app-backend.tail2b0d88.ts.net** desde cualquier navegador (sin Tailscale ni instalar la CA; funciona mientras la PC y las VMs estén encendidas). Si trabajas dentro del laboratorio: enciende VM1 y VM2 → instala la CA del proyecto una sola vez → abre **https://192.168.159.137:8443**. En ambos casos se inicia sesión con una cuenta de demostración y su código del segundo factor.
 
 ## 1. Qué es lo que se abre
 
@@ -21,9 +21,11 @@ Guía paso a paso para **abrir, probar y operar** SIGET: desde encender las máq
 - Todo lo que no es la interfaz ni una ruta de la API responde **404**; lo privado sin sesión, **401**.
 - `http://…:8080` solo redirige a HTTPS.
 
-> **¿Abrirla a todo internet?** Hoy solo se accede por la red de VMware o por Tailscale. El plan para publicarla en un enlace público (con sus riesgos y decisiones pendientes) está en [`abrir-a-internet.md`](./abrir-a-internet.md).
+> **Acceso público:** desde el 2 de diciembre de 2026 la plataforma tiene una URL pública (Tailscale Funnel) para la evaluación. Cómo se configuró y cómo apagarla: runbook, sección 50; el análisis, en [`abrir-a-internet.md`](./abrir-a-internet.md).
 
 ## 2. Antes de empezar (una sola vez por equipo)
+
+> **Con la URL pública no hace falta nada de esta sección:** ni Tailscale, ni instalar la CA, ni VMware en tu equipo (el certificado es válido y el navegador no avisa). Pasa directo a la sección 4. Lo que sigue es para el acceso por la red del laboratorio o por la tailnet.
 
 ### 2.1 Requisitos
 
@@ -71,9 +73,12 @@ El certificado del servidor es válido para `192.168.159.137`, `192.168.100.10`,
 
 | Desde dónde | Dirección |
 |---|---|
+| **Cualquier computador o celular con internet (forma principal; sin Tailscale ni instalar la CA)** | **https://siget-app-backend.tail2b0d88.ts.net** |
 | El PC donde corren las VMs (red NAT de VMware) | **https://192.168.159.137:8443** |
-| Otra máquina del equipo (por Tailscale) | **https://100.104.206.118:8443** |
+| Alternativa: otra máquina del equipo, por la tailnet (Tailscale) | **https://100.104.206.118:8443** |
 | Redirección | `http://192.168.159.137:8080` → HTTPS automáticamente |
+
+La URL pública solo responde mientras la PC y las dos VMs estén encendidas, la sesión se cierra a los 2 minutos de inactividad y una red que bloquee `*.ts.net` no podrá abrirla (en ese caso, usa la alternativa de la tailnet). Para crear una cuenta propia por la URL pública se necesita un código de invitación, que entrega quien opera la plataforma.
 
 Verás la pantalla de acceso de SIGET. En el celular también funciona (la interfaz es responsiva); el modo claro y el oscuro se cambian con el botón de la luna, arriba a la derecha.
 
