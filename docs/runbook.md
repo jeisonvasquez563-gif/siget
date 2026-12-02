@@ -2688,3 +2688,57 @@ Aplicado el **30 de noviembre de 2026**, entre las 19:10 y las 19:26, en una sol
 **Volver atrás:** imagen `respaldo-2026-11-30` como `dev` y reiniciar el backend; interfaz desde `frontend.respaldo-2026-11-30`; nginx desde `nginx.conf.respaldo-2026-11-30` (`sudo sh -c 'cat … > /home/siget/config/nginx.conf'` y `nginx -s reload`). La base solo se revierte restaurando `pre-021-…`, perdiendo todo lo posterior; el valor `Desistido` del enum no se quita.
 
 **Lección:** los `verificar_*` que guardan objetos del ORM en memoria deben releerlos (`refresh_from_db`) si un paso anterior los cambia en la base, y las pruebas SQL deben convertir con un cast explícito al enum los estados de los `VALUES`.
+
+## 49. Rotación de las credenciales de demostración (sin migración)
+
+### 49.1 Por qué
+
+Las contraseñas de las 15 cuentas de `sembrar_demo` eran tres palabras de una lista de 32 más cuatro dígitos (unos **28 bits** de entropía) y los secretos TOTP ya circularon. Los dos defectos se corrigen sin tocar la estructura de la base:
+
+- **Generador nuevo** (`apps/nucleo/credenciales_demo.py`, lo usa `sembrar_demo` desde ahora): cuatro grupos de cuatro caracteres separados por guiones (`xxxx-xxxx-xxxx-xxxx`) de un alfabeto de 31 símbolos sin ambiguos (sin 0, O, 1, l ni I), con `secrets`: unos **79 bits** (mínimo exigido en el código: 75). Cada contraseña pasa la política de la plataforma o se genera otra.
+- **Comando `rotar_cuentas_demo`**: cambia las credenciales de las cuentas que ya existen sin tocar sus trámites ni sus membresías.
+
+### 49.2 Qué hace y qué no
+
+Por cada persona de `PERSONAS` que exista y esté activa: contraseña nueva (hash Argon2), secreto TOTP nuevo (cifrado con `SIGET_MFA_KEY`), `mfa_activo` en verdadero, `mfa_verificado_en` en el momento de la rotación y `mfa_ultimo_paso` en NULL (el secreto es nuevo: el contador anterior no vale). **Revoca todas sus sesiones** (`Sesion.revocada`, la misma rutina que usan el cierre de sesiones y el restablecimiento) y deja un evento de seguridad `credenciales_demo_rotadas` por cuenta, con el número de sesiones cerradas.
+
+No toca: `siembra.tecnica`, ninguna cuenta fuera de `PERSONAS`, las cuentas bloqueadas o suspendidas (las avisa por stderr y sigue), ni `intentos_fallidos` ni `bloqueado_hasta` (si una cuenta sigue bloqueada por intentos, avisa y la rota igual: el bloqueo vence solo). Todo ocurre en **una sola transacción**: o se rotan todas o ninguna, y las credenciales se imprimen recién cuando la transacción se confirmó.
+
+Necesita `UPDATE` de `password_hash`, `mfa_secreto`, `mfa_activo`, `mfa_ultimo_paso` y `mfa_verificado_en` en `siget.usuario`, de `revocada` en `siget.sesion` e `INSERT` en `siget.evento_seguridad`: son permisos que `app_role` ya tiene (`diseno-roles-permisos.sql` y migración 004). No hace falta migración.
+
+### 49.3 Cómo correrlo (VM1, con `ejecutar-comando.sh`)
+
+1. **Ensayo primero.** `--ensayo` hace todo dentro de una transacción que se revierte, escribe en stdout solo `# ENSAYO: ...` y en stderr cuántas cuentas rotaría; **no imprime contraseñas ni secretos**. Confirma además que `app_role` tiene los permisos:
+
+   ```bash
+   bash ejecutar-comando.sh /tmp/ensayo-rotacion.out rotar_cuentas_demo --ensayo
+   ```
+
+   Debe terminar con «se rotarían 15 cuenta(s)» (menos las que no existan o estén bloqueadas o suspendidas, que se listan).
+
+2. **Rotación real, con la salida directa a un archivo nuevo** (nunca a pantalla ni a git). Para un subconjunto: `--solo ana.ciudadana,aldo.auditor` (si un usuario no está en `PERSONAS`, el comando falla sin tocar nada):
+
+   ```bash
+   bash ejecutar-comando.sh /tmp/rotacion.out rotar_cuentas_demo
+   ```
+
+   **Ojo:** `ejecutar-comando.sh` manda stdout y stderr al mismo archivo, así que además de las líneas `usuario|descripcion|contrasena|secreto_totp` aparecen los avisos (empiezan con `aviso:`, `ensayo:` o `rotadas`). Antes de usarlo como `siembra.local.txt`, quedarse solo con las líneas de credenciales: `grep -E '^[a-z.]+\|' /tmp/rotacion.out > /tmp/siembra.nueva`.
+
+3. **Traer el archivo a `demo-local/siembra.local.txt`** (carpeta ignorada por git; con `scp` directo a un archivo, sin abrirlo en pantalla), reemplazando el anterior, y **borrar la salida en VM1** (`shred -u /tmp/rotacion.out /tmp/siembra.nueva`). Las cuentas no rotadas (por ejemplo, con `--solo`) conservan su línea anterior: se reemplazan solo las rotadas.
+
+4. **Comprobar:** `demo/codigo.py` con una cuenta rotada debe dar un código nuevo y `demo/ensayo.py` debe seguir en verde con las credenciales nuevas (ver 49.5 sobre los bloqueos).
+
+### 49.4 Efectos que hay que esperar
+
+- **Todas las sesiones de esas cuentas se cierran** al instante (el access token se valida contra `sesion` en cada petición): quien esté dentro vuelve al inicio de sesión.
+- **Hay que reenrolar el TOTP en las apps** (Google Authenticator, Aegis o la que se use): el secreto cambió, así que el código que generaba la entrada vieja ya no sirve. Con el secreto nuevo de la línea de la cuenta se crea una entrada nueva y se borra la anterior.
+- Los trámites, las membresías, la auditoría y las decisiones del PDP no cambian.
+
+### 49.5 Gotchas y riesgos
+
+1. **La salida contiene credenciales en claro:** no pegarla en chats, tickets ni commits; `demo-local/` es lo único que las guarda. Si llegara a git por error, hay que rotar de nuevo.
+2. **Si el comando falla a medias no queda nada rotado** (una sola transacción) y no imprime credenciales: se corrige la causa y se repite.
+3. **Una cuenta bloqueada o suspendida no se rota:** se avisa por stderr. Se desbloquea desde la consola de seguridad y se corre `--solo` con ese usuario.
+4. **Tres códigos o contraseñas incorrectas bloquean la cuenta 5 minutos** (ver `demo/README.md`): al terminar, probar cada cuenta una sola vez.
+5. **`sembrar_demo` sigue siendo idempotente:** no rota cuentas existentes; para eso está `rotar_cuentas_demo`. Las cuentas que cree de ahora en adelante ya salen con el generador nuevo.
+6. **Pruebas:** `backend/tests/test_rotar_cuentas_demo.py` (generador y comando contra una base en memoria, sin PostgreSQL, como el resto del CI). Lo que depende de la base real (permisos de `app_role`) lo comprueba el `--ensayo` del paso 1.

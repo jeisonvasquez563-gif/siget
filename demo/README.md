@@ -2,6 +2,7 @@
 
 Scripts de apoyo para preparar, ensayar y presentar la demostración. **No contienen credenciales:** las leen de
 `demo-local/siembra.local.txt`, que genera `sembrar_demo` (ver `docs/runbook.md`) y **está ignorado por git**.
+Las contraseñas son `xxxx-xxxx-xxxx-xxxx` (16 caracteres sin ambiguos, unos 79 bits) y se rotan sin tocar trámites con `rotar_cuentas_demo` (runbook, sección 49): después de rotar hay que reemplazar el archivo y reenrolar el TOTP en las apps.
 
 Todos usan el Python del backend (`backend/.venv/Scripts/python.exe`, que trae `pyotp`) y las VMs deben estar encendidas.
 
