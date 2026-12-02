@@ -2813,4 +2813,26 @@ A los pocos segundos de abrirse llegaron **escáneres de internet**: el nombre a
 2. La inactividad sigue en **2 minutos**.
 3. Una red que filtre `*.ts.net` o las IP de ingreso de Tailscale bloquearía el acceso. **Plan B:** un quick tunnel de Cloudflare (URL efímera, el TLS se descifra en Cloudflare).
 4. Al terminar la evaluación: apagar con `sudo tailscale funnel --https=443 off`.
-5. Volver atrás en la configuración: restaurar `nginx.conf.respaldo-2026-12-02-url` y `siget-backend.container.respaldo-2026-12-02-url.bak` y reiniciar los servicios (nunca backend y nginx por separado: el pod se detiene).
+5. Volver atrás en la configuración: restaurar `nginx.conf.respaldo-2026-12-02-url` y `siget-backend.container.respaldo-2026-12-02-url.bak` y aplicar: `systemctl --user daemon-reload`, reiniciar `siget-backend.service` y, para nginx, `nginx -t` seguido de `nginx -s reload` dentro de `siget-nginx` (como en la instalación).
+
+### 50.8 Plan B: túnel rápido de Cloudflare (preparado y apagado)
+
+Por si una red (por ejemplo, la de la universidad) filtra `*.ts.net`. Preparado el 2 de diciembre de 2026 con aprobación de Jeison.
+
+- **Instalación:** `cloudflared` 2026.11.2 desde el repositorio oficial `pkg.cloudflare.com`, con `gpgcheck=1` (firma RSA/SHA512, clave `8a682d308d4e5e73`).
+- **Unidad del sistema:** `/etc/systemd/system/siget-plan-b.service`.
+  - `DynamicUser=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `NoNewPrivileges=yes` y sin capacidades.
+  - **No tiene `[Install]`**, así que no se puede habilitar al arrancar (`is-enabled` = `static`).
+  - Ejecuta `cloudflared tunnel --no-autoupdate --url https://127.0.0.1:8443 --no-tls-verify --http-host-header siget-app-backend.tail2b0d88.ts.net`.
+  - Con el Host forzado al nombre público ya permitido, no hubo que tocar ni nginx ni `SIGET_ALLOWED_HOSTS`.
+- **Uso:**
+  - Prender: `sudo systemctl start siget-plan-b`.
+  - URL: `sudo journalctl -u siget-plan-b -o cat | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1`.
+  - Apagar: `sudo systemctl stop siget-plan-b`.
+  - **La URL cambia cada vez que se prende.**
+- **Prueba del 2-dic-2026:**
+  - `/salud/` respondió 200 con certificado válido;
+  - HSTS y CSP llegaron intactos y `/tramites/` sin sesión respondió 401;
+  - nginx registró la IP pública real del cliente: Cloudflare la agrega en `X-Forwarded-For` y el `set_real_ip_from 192.168.159.137/32` de 50.3 la toma;
+  - apagado: la URL responde 530.
+- **Diferencias con Funnel:** el TLS público lo termina Cloudflare, que ve el tráfico descifrado y se interpone en una prueba de penetración (su protección puede filtrar ataques). Por eso es solo un respaldo.
