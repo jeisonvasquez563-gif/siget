@@ -2977,3 +2977,65 @@ Cada tipo vuelve a subir de versión y `catalogo_cambio` guarda `activado`. La c
 - **La verificación hace su trabajo:** rechaza el respaldo en lugar de aceptar uno incompleto. Un «OK» sigue siendo confiable, porque restaura y compara con la base viva.
 - **Corrección propuesta:** no pasar el volcado por la entrada estándar. Copiarlo al contenedor con `podman cp` y pasarle la ruta a `pg_restore` y a la restauración de prueba.
 - **Mientras tanto:** confirmar cada respaldo con `systemctl status siget-respaldo` y reintentarlo si falla.
+
+## 54. Cuentas de evaluación para el profesor (3 de diciembre de 2026)
+
+Rama `feat/cuentas-evaluacion`. Sin migración. El comando `sembrar_evaluacion` crea cuentas de **todos los roles** y de **todas las instituciones activas**, para que quien evalúe la plataforma pueda entrar con cada perfil.
+
+### 54.1 Qué crea (29 cuentas con las 6 instituciones activas de hoy)
+
+Con un prefijo `{p}` elegido al ejecutar:
+
+- **2 ciudadanos:** `{p}.ciudadano1` y `{p}.ciudadano2` (nivel 1, sin membresías).
+- **3 por institución activa** (`Institucion.activa = true`): `{p}.{inst}.funcionario`, `{p}.{inst}.supervisor` y `{p}.{inst}.coordinador`, de nivel 2 y con su membresía (`funcionario`, `supervisor` y `coordinador_institucional`). `{inst}` es `alcaldia`, `mp311`, `ampyme`, `minsa`, `mop` y `miambiente`. Una institución activa que no esté en ese mapa recibe un identificador derivado de su nombre (sin tildes, solo `[a-z0-9]`, a lo sumo 10 caracteres); si dos dieran el mismo, el comando falla sin crear nada.
+- **De plataforma** (nivel 2, salvo el auditor, que es de nivel 3): `{p}.infraestructura`, `{p}.identidades1` y `{p}.identidades2` (control dual), `{p}.catalogo1` y `{p}.catalogo2` (control dual), `{p}.seguridad1` y `{p}.seguridad2` (una puede desbloquear a la otra), `{p}.secretos` y `{p}.auditor`.
+
+Total: 2 + 6 x 3 + 9 = **29**. Las cuentas se crean como las crea `sembrar_demo`: hash Argon2, segundo factor TOTP ya enrolado y contraseña de unos 79 bits (`credenciales_demo`). No llevan datos personales (el perfil es opcional y no se crea). Son SOLO para la evaluación.
+
+**Largo de los nombres:** la plataforma acepta de 3 a 32 caracteres (`servicio.USERNAME_RE`). El prefijo es de 2 a 6, así que el nombre más largo posible es `{p}.miambiente.coordinador` con prefijo de 6: **29 caracteres**.
+
+### 54.2 El prefijo no se anota en el repositorio
+
+`--prefijo` es obligatorio (de 2 a 6 caracteres, solo `a-z` y `0-9`; si no, el comando falla). Se elige al ejecutar y **no se escribe en el repositorio, en el runbook, en un chat ni en un ticket**: así los nombres reales de las cuentas no son públicos y nadie los adivina para bloquearlas a propósito (el bloqueo por intentos es por cuenta, ver 52). El prefijo queda solo en el archivo local con las credenciales.
+
+### 54.3 Cómo correrlo (VM1, con `ejecutar-comando.sh`)
+
+1. **Ensayo primero.** Hace todo en una transacción que se revierte, **no imprime credenciales** y dice por stderr cuántas cuentas crearía. Confirma además que `app_role` tiene los permisos y que ningún disparador se opone:
+
+   ```bash
+   bash ejecutar-comando.sh /tmp/ensayo-evaluacion.out sembrar_evaluacion --prefijo XXXX --ensayo
+   ```
+
+   Debe terminar con «se crearían 29 cuenta(s)». (`XXXX` es el prefijo elegido; no copiarlo a ningún documento.)
+
+2. **Modo real, con stdout directo a un archivo local** (como en 49.6: nunca a pantalla ni a git, y no por `ejecutar-comando.sh`, que mezcla stdout y stderr en un mismo archivo). El comando imprime en stdout SOLO una línea por cuenta nueva, `usuario|descripcion|contrasena|secreto_totp`, y todo lo demás en stderr. Las credenciales se imprimen recién cuando la transacción se confirmó. Se corre el comando en VM1 por SSH, con la salida estándar redirigida directo a `demo-local/evaluacion.local.txt` en la máquina local (como la rotación de 49.6), con el prefijo `XXXX` elegido.
+
+   `demo-local/` está ignorada por git. La descripción de cada línea le sirve a quien evalúa («Funcionario del MOP», «Supervisor de AMPYME», «Coordinación institucional del MINSA», «Operador de identidades (1 de 2, control dual)»).
+
+3. **Es idempotente:** una cuenta que ya existe no se toca (ni su contraseña ni su secreto) y no se vuelve a imprimir. Para entregar de nuevo la clave de una cuenta existente no sirve este comando: se restablece desde la consola de identidades.
+
+4. **Comprobar** con una cuenta (una sola vez: tres intentos fallidos bloquean 5 minutos) y borrar toda copia temporal en VM1 (`shred -u`).
+
+### 54.4 Disparadores y reglas de la base revisados
+
+- **`usuario_valida_membresias` / `membresia_valida_rol_plataforma`** (rol de plataforma y membresías de institución son excluyentes): no chocan. Las cuentas de plataforma se insertan con su `rol_plataforma` y **sin** membresías; las de institución, con `rol_plataforma = 'ninguno'`. El disparador de `usuario` solo actúa en `UPDATE OF rol_plataforma`, que este comando nunca hace.
+- **`institucion_activa_membresia`** (migración 024: no hay membresías nuevas en instituciones inactivas): no choca, porque solo se crean membresías en instituciones activas. Las 6 ocultas no reciben ninguna cuenta.
+- **`membresia_no_autoasignada`** (nadie se asigna a sí mismo): las membresías las asigna `siembra.tecnica`, la cuenta técnica suspendida que ya usa `sembrar_demo` (se crea si falta).
+- **Un solo coordinador por institución:** la base **no** tiene una regla así (ni disparador ni índice único; se buscó en `database/`). Lo que existe es el control dual del **alta de coordinadores por la API** (`aprobacion`, acción `alta_coordinador`), que este comando no usa: crea la membresía directo, igual que `sembrar_demo` con `carla.mop`. Aun si se agregara esa regla, hay una sola coordinación por institución.
+- **Permisos de `app_role`:** `INSERT` en `usuario`, `membresia` y `evento_seguridad`; `UPDATE (estado_cuenta)` en `usuario` (para `--suspender`) y de `revocada` en `sesion`. Ya los tiene (`diseno-roles-permisos.sql`, migración 004).
+- **Auditoría:** un evento de seguridad `cuenta_evaluacion_creada` por cuenta creada (sin credenciales) y `cuenta_evaluacion_suspendida` por cada suspendida.
+
+### 54.5 Cómo suspenderlas al terminar la evaluación
+
+Con el mismo prefijo, un comando: suspende las cuentas que existan (también las de una institución que se haya ocultado después), no repite las ya suspendidas, revoca todas sus sesiones, no borra nada y no imprime credenciales:
+
+```bash
+bash ejecutar-comando.sh /tmp/suspension.out sembrar_evaluacion --prefijo XXXX --suspender --ensayo   # cuántas suspendería
+bash ejecutar-comando.sh /tmp/suspension.out sembrar_evaluacion --prefijo XXXX --suspender
+```
+
+También se puede por la consola de identidades, cuenta por cuenta. Una cuenta suspendida no la reactiva la consola de seguridad (solo reactiva las bloqueadas, ver 52).
+
+### 54.6 Pruebas
+
+`backend/tests/test_sembrar_evaluacion.py` (37 pruebas): prefijo inválido y obligatorio, las 29 cuentas con nombres, roles, niveles y membresías, solo instituciones activas, identificadores derivados, largo de los nombres, contraseñas que cumplen la política, idempotencia, `--ensayo` sin cambios ni credenciales, una sola transacción y `--suspender`. Sin PostgreSQL, como el resto del CI. Lo que depende de la base real lo comprueba el `--ensayo` del paso 1.

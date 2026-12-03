@@ -6,6 +6,14 @@ Registro cronológico de cada cambio significativo del proyecto. Formato inspira
 
 ## [Sin liberar] — en desarrollo
 
+### Cuentas de evaluación para el profesor (runbook 54, 3-dic-2026)
+- **Comando `sembrar_evaluacion --prefijo P`:** crea 29 cuentas de todos los roles y de todas las instituciones activas (hoy 6): 2 ciudadanos, funcionario, supervisor y coordinador por institución y 9 de plataforma (dos cuentas en identidades, catálogo y seguridad). Mismo patrón que `sembrar_demo`: Argon2, segundo factor enrolado y contraseña de unos 79 bits (`credenciales_demo`).
+- **Prefijo obligatorio** (2 a 6 caracteres `[a-z0-9]`), elegido al ejecutar: los nombres reales no quedan en el repositorio. El nombre más largo posible tiene 29 caracteres (límite 32).
+- **Idempotente y en una sola transacción.** Imprime en stdout solo una línea `usuario|descripcion|contrasena|secreto_totp` por cuenta nueva, después de confirmar; lo demás, a stderr. `--ensayo` revierte y no imprime credenciales. Un evento de seguridad por cuenta creada.
+- **`--suspender`:** al terminar la evaluación suspende las cuentas con ese prefijo y revoca sus sesiones.
+- **Disparadores revisados:** ninguno choca (rol de plataforma sin membresías, barrera de la 024 solo con instituciones activas, sin autoasignación). La base no tiene regla de un solo coordinador por institución.
+- **Pruebas:** `tests/test_sembrar_evaluacion.py` (37); backend 1603. Sin migración.
+
 ### Vuelta a las 6 instituciones originales (runbook 53, 3-dic-2026)
 - **Se ocultan, no se borran:** Registro Público de Panamá, Ministerio de Comercio e Industrias (Panamá Emprende), ATTT, MEDUCA, IDAAN y Municipio de San Miguelito (las de la 023) quedan inactivas, con sus 17 tipos de trámite desactivados. `catalogo_cambio` es inalterable y guarda filas de esos tipos, así que no se borra nada. El Directorio, «Iniciar un trámite», las consolas y el login del personal muestran solo las 6 originales (Alcaldía, Ministerio Público / 311, AMPYME, MINSA, MOP y MiAmbiente).
 - **Migración 024:** columna `siget.institucion.activa` (`NOT NULL DEFAULT true`), las 6 de la 023 en `false` (por nombre) y sus tipos en `activo = false` (la base deja `desactivado` en `catalogo_cambio`). Sin permisos nuevos: `app_role` no tiene `UPDATE` sobre `institucion`. Barrera en la base: dos disparadores impiden membresías nuevas y tipos activos en una institución inactiva. Idempotente. Pruebas: `database/pruebas-instituciones-originales.sql`; `pruebas-directorio.sql` ajustada.
