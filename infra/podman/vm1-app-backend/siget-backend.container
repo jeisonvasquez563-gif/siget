@@ -27,8 +27,8 @@ Volume=siget-documentos.volume:/datos:Z,U
 # El sistema de archivos es de solo lectura: gunicorn escribe su socket de control en /tmp (tmpfs)
 Environment=HOME=/tmp
 Environment=SIGET_ALLOWED_HOSTS=192.168.159.137,192.168.100.10,100.104.206.118,app-backend,localhost,siget-app-backend.tail2b0d88.ts.net
-# URL pública (runbook 50): el registro de cuentas solo con invitación y el aviso de demostración académica en la interfaz
-Environment=SIGET_REGISTRO=invitacion
+# URL pública (runbook 50): registro de cuentas abierto (decisión del dueño del proyecto, 2-dic-2026, runbook 52; antes era «invitacion») y aviso de demostración académica en la interfaz
+Environment=SIGET_REGISTRO=abierto
 Environment=SIGET_AVISO_DEMOSTRACION=true
 # Escucha solo dentro del pod: únicamente nginx (mismo pod) puede alcanzarlo
 Exec=gunicorn config.wsgi:application --bind 127.0.0.1:8000 --workers 3 --access-logfile -
