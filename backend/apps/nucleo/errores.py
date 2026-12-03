@@ -4,7 +4,10 @@ DRF convierte a TEXTO todos los valores del `detail` de una excepción (un `True
 rompe el contrato de la API: una interfaz que haga `if (respuesta.reautenticacion_sugerida)` trataría "False"
 como verdadero. `AccesoDenegado` lleva su cuerpo ya armado y el manejador lo devuelve tal cual, con los tipos reales.
 """
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import ParseError, PermissionDenied
+
+# El mensaje del analizador ("JSON parse error - Expecting value: line 1 column 13...") describe el interior del servidor: se responde siempre lo mismo
+CUERPO_INVALIDO = {"codigo": "cuerpo_invalido", "detalle": "El cuerpo de la petición no es un JSON válido."}
 
 
 class AccesoDenegado(PermissionDenied):
@@ -21,4 +24,6 @@ def manejador(exc, contexto):
     respuesta = exception_handler(exc, contexto)
     if respuesta is not None and isinstance(exc, AccesoDenegado):
         respuesta.data = exc.cuerpo
+    elif respuesta is not None and isinstance(exc, ParseError):
+        respuesta.data = dict(CUERPO_INVALIDO)
     return respuesta

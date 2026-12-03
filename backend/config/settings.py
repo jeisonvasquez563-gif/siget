@@ -68,6 +68,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "apps.nucleo.middleware.SinCacheSalvoQueSeIndique",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -154,7 +155,8 @@ def _directorio_privado(ruta: Path) -> str:
 # Nombre propio por usuario (uid en Linux) en lugar de una ruta fija y predecible como /tmp/siget-cache
 _CACHE_POR_DEFECTO = Path(tempfile.gettempdir()) / f"siget-cache-{os.getuid() if hasattr(os, 'getuid') else 'local'}"
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
-                      "LOCATION": _directorio_privado(Path(os.environ.get("SIGET_CACHE_DIR") or _CACHE_POR_DEFECTO))}}
+                      "LOCATION": _directorio_privado(Path(os.environ.get("SIGET_CACHE_DIR") or _CACHE_POR_DEFECTO)),
+                      "OPTIONS": {"MAX_ENTRIES": 10000}}}  # tope de entradas (los contadores de tasa son una por cuenta/IP): un barrido no llena el disco
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["apps.autenticacion.autenticacion.AutenticacionJWT"],
@@ -163,7 +165,9 @@ REST_FRAMEWORK = {
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "EXCEPTION_HANDLER": "apps.nucleo.errores.manejador",
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.AnonRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"anon": "60/min", "registro": "10/hour", "restablecer": "10/hour", "login": "10/min", "refresh": "60/min", "mfa": "10/min", "api": "120/min", "exportar": "20/hour", "corregir": "10/hour", "contrasena": "5/hour"},
+    "DEFAULT_THROTTLE_RATES": {"anon": "60/min", "registro": "10/hour", "restablecer": "10/hour", "login": "10/min", "refresh": "60/min", "mfa": "10/min", "api": "120/min", "exportar": "20/hour", "corregir": "10/hour", "contrasena": "5/hour",
+                               "subir_documentos": "30/hour", "crear_tramite": "20/hour"},
+    "DEFAULT_METADATA_CLASS": None,  # OPTIONS no describe las vistas (docstrings, parsers, campos): solo responde con los métodos permitidos
     "UNAUTHENTICATED_USER": None,
 }
 

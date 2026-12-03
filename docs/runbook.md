@@ -2848,3 +2848,26 @@ El profesor va a hacer una prueba de penetración contra la URL pública. Antes 
   - Antes de restaurar, exportar los eventos de seguridad y las alertas del período de la prueba para el informe.
 - **Pendiente:** el respaldo vive solo en VM2. Una copia fuera de esa máquina sigue siendo una decisión abierta.
 - **Evidencia:** `docs/sdlc/evidencia/23_respaldo_pre_pentest.{txt,png}`.
+
+## 51. Blindaje previo a la prueba de penetración (2 de diciembre de 2026)
+
+Cinco cambios mínimos en el backend, sin tocar la autenticación ni el bloqueo de cuentas. Rama `fix/blindaje-pre-pentest`.
+
+| # | Cambio | Dónde | Por qué |
+|---|---|---|---|
+| 1 | Un JSON mal formado responde `400 {"codigo": "cuerpo_invalido", "detalle": "El cuerpo de la petición no es un JSON válido."}` | `apps/nucleo/errores.py` (`manejador`, ante `ParseError`) | Antes salía `JSON parse error - Expecting value: line 1 column 13 (char 12)`, que describe el analizador por dentro. El formato es el mismo `codigo`/`detalle` del resto de la API. También cubre un multipart roto (mismo `ParseError`). |
+| 2 | `DEFAULT_METADATA_CLASS: None` | `config/settings.py` | `OPTIONS` ya no describe las vistas (docstrings, parsers, campos). Ahora responde `405`. El frontend usa `fetch` del mismo origen y `demo/ensayo.py` no usa `OPTIONS`, así que nada depende de él. |
+| 3 | `Cache-Control: no-store` por defecto | `apps/nucleo/middleware.py` (`SinCacheSalvoQueSeIndique`), registrado en `MIDDLEWARE` | Las respuestas llevan datos de una persona y no deben guardarse en cachés. Si una vista ya define `Cache-Control`, se respeta. `/salud/` también sale con `no-store`: es lo que se quiere de un chequeo de salud y no cuesta nada. |
+| 4 | Tasas propias: `subir_documentos` 30/hora y `crear_tramite` 20/hora, por cuenta | `apps/tramites/vistas.py` (`TasaDeSubida`, `TasaDeCreacion`) y `DEFAULT_THROTTLE_RATES` | Contra el llenado de disco y de la base. Cada tasa se suma a la de alcance `api` y **solo** al `POST` (los `GET` no cambian). Mismo patrón que `TasaDeCorreccion`. |
+| 5 | `OPTIONS: {"MAX_ENTRIES": 10000}` en `CACHES` | `config/settings.py` | La caché es de archivos (contadores de tasa y bloqueos): con tope, un barrido con muchas IP o cuentas no llena el disco. Al pasar el tope borra entradas, no falla. |
+
+**Cómo se eligieron las tasas.** Una corrida de `demo/ensayo.py` hace como máximo 6 `POST /tramites/` con una misma cuenta (Ana) y ninguna subida de documentos; las `verificar_*` limpian la caché después de cada petición, así que no las afectan. Con 20 por hora caben tres corridas seguidas del ensayo; una cuarta dentro de la misma hora recibiría `429` (pasa solo al hacer pasar la hora; borrar los archivos de la caché también lo reinicia).
+
+**Cómo verificarlo** (con la plataforma arriba; el Host debe ser uno permitido):
+
+1. JSON roto: `curl -sk -X POST https://<host>/auth/login/ -H 'Content-Type: application/json' -d '{"a":'` debe dar `400` con el cuerpo fijo y sin `parse error`.
+2. OPTIONS: `curl -sk -i -X OPTIONS https://<host>/tramites/` debe dar `405` y ningún cuerpo con descripciones.
+3. Cabecera: `curl -sk -i https://<host>/salud/` y cualquier respuesta de la API deben traer `Cache-Control: no-store`.
+4. Tasas: con una cuenta de prueba, 21 `POST /tramites/` seguidos dan `429` en el 21; un `GET /tramites/` sigue respondiendo `200`.
+5. Caché: `SIGET_CACHE_DIR` (o `/tmp/siget-cache-<uid>`) no pasa de 10 000 archivos.
+6. Pruebas: `cd backend && python -m pytest -q` (1558 pasan; las nuevas están en `backend/tests/test_blindaje.py`) y, tras desplegar, el ensayo de 137 pasos debe seguir en verde.

@@ -6,6 +6,14 @@ Registro cronológico de cada cambio significativo del proyecto. Formato inspira
 
 ## [Sin liberar] — en desarrollo
 
+### Blindaje previo a la prueba de penetración (runbook 51, 2-dic-2026)
+- **JSON mal formado:** responde `400 {"codigo": "cuerpo_invalido", "detalle": ...}` fijo; antes devolvía el mensaje del analizador con línea y columna.
+- **`OPTIONS` sin metadatos:** `DEFAULT_METADATA_CLASS: None` (ahora responde 405); no expone las descripciones internas de las vistas.
+- **`Cache-Control: no-store` por defecto** en todas las respuestas que no definan la suya (middleware `SinCacheSalvoQueSeIndique`).
+- **Topes de tasa propios** por cuenta y solo en el `POST`: `subir_documentos` 30/hora y `crear_tramite` 20/hora (el ensayo usa como máximo 6 trámites y ningún documento por cuenta).
+- **Caché de archivos con tope:** `MAX_ENTRIES` 10000.
+- **Pruebas:** `tests/test_blindaje.py` y un aislamiento de tasas en `test_contenido_tramite.py`; backend 1558.
+
 ### URL pública con Tailscale Funnel y rotación aplicada (runbook 49.6 y 50, 2-dic-2026)
 - **Rotación de credenciales aplicada en producción:** imagen `6c40892d3112` (la anterior, `c73aa6edf514`, quedó como `respaldo-2026-12-02`); las 8 `verificar_*` en verde (309, 200, 154, 38, 163, 34, 15 y esquema OK); `--ensayo` con 15 cuentas y 0 líneas con credenciales; rotación real de 15 cuentas con la salida directa a `demo-local/`; ensayo **137/137**. La contraseña vieja da `401 credenciales_invalidas` y la nueva `401 mfa_requerido`. Gotcha: tras el ensayo, el login da 429 unos 90 segundos.
 - **URL pública** `https://siget-app-backend.tail2b0d88.ts.net` (Funnel, aprobado por Jeison): `sudo tailscale funnel --bg https+insecure://127.0.0.1:8443`; se apaga con `sudo tailscale funnel --https=443 off`. Abierta para la evaluación, registro por invitación (una invitación emitida, vence en 7 días) y credenciales rotadas.
