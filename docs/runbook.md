@@ -2889,3 +2889,66 @@ Prueba propia contra la URL pública, previa a la del profesor (3 de diciembre).
      ```
 
 - **Pendientes después de la prueba:** corrección de fondo del bloqueo (contar los fallos por cuenta e IP, o bloquear solo cuando falla el TOTP con la contraseña correcta, y que «desbloquear» limpie `bloqueado_hasta` sin bloquear antes); `client_max_body_size` según la ruta; `CONN_MAX_AGE`; tramo verificado de tailscaled y cloudflared hacia nginx (hoy `https+insecure` y `--no-tls-verify`); imágenes base fijadas por digest y pip con `--require-hashes`; retirar el contenedor `siget-prueba`; igualar la inactividad de producción (2 minutos) con la del repositorio (R21).
+
+## 53. Vuelta a las 6 instituciones originales (3 de diciembre de 2026)
+
+Rama `feat/instituciones-originales`. A pedido del dueño del proyecto, el Directorio y el resto de la plataforma vuelven a mostrar **solo las 6 instituciones del inicio** (las de la migración 005): Alcaldía (Municipio de Panamá), Ministerio Público / 311, AMPYME, MINSA, MOP y MiAmbiente. Las 6 que agregó la 023 (Registro Público de Panamá, Ministerio de Comercio e Industrias (Panamá Emprende), ATTT, MEDUCA, IDAAN y Municipio de San Miguelito) **se ocultan, no se borran**.
+
+### 53.1 Por qué se ocultan en lugar de borrarse
+
+`siget.catalogo_cambio` es inalterable (disparador `catalogo_cambio_inalterable`) y guarda filas de los tipos de trámite de esas instituciones (el alta de cada uno, de la 023). Borrar una institución o un tipo obligaría a borrar esas filas, y la decisión del dueño es no tocar esa garantía. Ocultar conserva todo: instituciones, tipos, versiones y rastro de auditoría. En producción las 6 tienen 0 trámites y 0 membresías (verificado antes de la migración), así que ocultarlas no afecta a nadie.
+
+### 53.2 Qué cambia
+
+Migración [`024-instituciones-originales.sql`](../database/migraciones/024-instituciones-originales.sql): **una sola transacción** como `siget_owner`, idempotente, **después de la 023**.
+
+- **Columna** `siget.institucion.activa boolean NOT NULL DEFAULT true`. Las 12 instituciones quedan activas salvo las 6 de la 023, que pasan a `activa = false` (identificadas por **nombre**, nunca por id).
+- **Sus 17 tipos de trámite** (11 para la ciudadanía y 6 solicitudes interinstitucionales) pasan a `activo = false`. Es el mismo criterio que usó la 023 con los «Trámite de demostración»: `tipo_tramite_valida` sube la versión y `tipo_tramite_registra` deja en `catalogo_cambio` la acción `desactivado` con actor nulo (queda como evidencia).
+- **Permisos: ninguno nuevo.** `app_role` tiene `SELECT` e `INSERT` sobre `siget.institucion` a nivel de tabla (`diseno-roles-permisos.sql`) y **no tiene `UPDATE` sobre ninguna columna**: no puede ocultar ni mostrar instituciones. El `SELECT` de la columna nueva lo cubre el de la tabla (también el de `pgadmin_lectura`, 009); `auditor_role` no lee `institucion`. No hay RLS ni vistas sobre `institucion`. Ocultar o mostrar solo lo hace el dueño, por migración.
+- **Barrera en la base** (segunda barrera; la primera es el filtro de la API): dos disparadores `BEFORE`, `SECURITY DEFINER` con ruta de búsqueda fija. `institucion_activa_membresia` rechaza una membresía nueva en una institución inactiva; `institucion_activa_tipo` rechaza un tipo de trámite nuevo y activo, o activar uno, en una institución inactiva. Los cambios que no activan un tipo (renombrarlo, desactivarlo) no se bloquean. No cubren la reactivación de una membresía revocada (`UPDATE` de `revocada_en`): en las 6 no hay ninguna.
+- **Backend:** `Institucion.activa` en el modelo y el filtro `activa=True` en `GET /catalogo/instituciones/`, `GET /auth/instituciones/` (la usa el login del personal), `GET /catalogo/tipos-tramite/` (no ofrece tipos de una institución inactiva, aunque estuvieran activos) y en las altas de coordinación de la plataforma (una institución inactiva responde «la institución no existe»). No se filtra en lo que ya existe: trámites, equipo, indicadores y cambios de catálogo se leen por membresía o por id, como antes.
+- **Frontend:** sin cambios (nada hardcodea esas instituciones; el Directorio, «Iniciar un trámite» y las consolas leen las listas de arriba).
+- `verificar_tramites` (paso del directorio) y `demo/ensayo.py` esperan ahora las 6 originales y ninguna oculta; las 6 ocultas se comprueban contra la base (existen, inactivas, sin tipos activos). `sembrar_demo`, `verificar_equipo`, `verificar_autenticacion`, `verificar_auditoria` y `verificar_plataforma` ya solo usan MOP, MINSA o las primeras instituciones por id (las originales).
+
+### 53.3 Orden de despliegue: la base primero, el código después
+
+1. **Respaldo previo, verificado**, como en 48.2 con sello `pre-024`.
+2. **Ensayo con `ROLLBACK`** (la 023 ya está aplicada). Se cambia el `COMMIT;` final de la 024 por `RESET ROLE;` y se pegan las dos pruebas sin su propio `BEGIN;` (terminan en `ROLLBACK;`), como en 48.3:
+
+   ```bash
+   { sed -e 's/^COMMIT;$/RESET ROLE;/' database/migraciones/024-instituciones-originales.sql
+     sed '1,/^BEGIN;$/d' database/pruebas-instituciones-originales.sql
+     sed '1,/^BEGIN;$/d' database/pruebas-directorio.sql; } > /tmp/024-ensayo.sql
+   cat /tmp/024-ensayo.sql | /tmp/psql-contenedor.sh -d tramites_demo -v ON_ERROR_STOP=1 2>&1 | grep -E 'PASA|FALLA|RESUMEN|ERROR'
+   ```
+
+   Debe terminar en `ROLLBACK` sin `FALLA` ni `ERROR`. Cada archivo de pruebas imprime su propio `RESUMEN`; los dos corren en la misma transacción, que se revierte al final. Después, `select count(*) from siget.institucion;` debe seguir en 12 y la columna `activa` **no debe existir** (`\d siget.institucion`).
+3. **Migración real**, como en 48.4: `database/migraciones/024-instituciones-originales.sql` con `psql -v ON_ERROR_STOP=1` (ya trae su `BEGIN` y su `COMMIT`). Comprobar: `select nombre, activa from siget.institucion order by id;` (6 `t` y 6 `f`) y `select count(*) from siget.tipo_tramite t join siget.institucion i on i.id = t.institucion_id where not i.activa and t.activo;` en 0.
+4. **Pruebas de la base ya aplicada:** `database/pruebas-instituciones-originales.sql` y `database/pruebas-directorio.sql` (cada una con su `BEGIN` y su `ROLLBACK`).
+5. **Después, el código:** reconstruir y reiniciar el backend. Con el backend nuevo, correr `verificar_esquema`, `verificar_tramites` y el ensayo (`demo/ensayo.py`).
+
+**El código nuevo no funciona sin la columna.** Si el backend nuevo corre antes que la 024, `verificar_esquema` marca `activa` como columna que falta en la base y las consultas que filtran por `activa` fallan con error de la base (`column "activa" does not exist`): el Directorio, el login del personal y «Iniciar un trámite» dejan de cargar. Por eso la base va primero.
+
+**El backend viejo no falla con la columna nueva.** Sus consultas nombran las columnas una por una (`id`, `nombre`, `tipo`; el ORM no usa `SELECT *` y no hay SQL a mano sobre `institucion`) y el alta de instituciones inserta solo `nombre` y `tipo`, así que `activa` toma su valor por defecto. Entre la migración y el despliegue del código, el backend viejo sigue listando las 12 instituciones (las 6 ocultas aparecerían sin trámites en el Directorio): una ventana corta y sin riesgo. Un `verificar_tramites` del código viejo contra la base nueva fallaría en el paso del directorio (espera trámites activos en las 6 nuevas): correrlo solo con el código nuevo.
+
+### 53.4 Cómo revertir
+
+El orden importa: primero la institución y después sus tipos (con la institución inactiva, la base rechaza activar un tipo):
+
+```sql
+BEGIN;
+SET LOCAL ROLE siget_owner;
+UPDATE siget.institucion SET activa = true
+ WHERE nombre IN ('Registro Público de Panamá', 'Ministerio de Comercio e Industrias (Panamá Emprende)', 'ATTT', 'MEDUCA', 'IDAAN', 'Municipio de San Miguelito');
+UPDATE siget.tipo_tramite SET activo = true
+ WHERE institucion_id IN (SELECT id FROM siget.institucion WHERE nombre IN ('Registro Público de Panamá', 'Ministerio de Comercio e Industrias (Panamá Emprende)', 'ATTT', 'MEDUCA', 'IDAAN', 'Municipio de San Miguelito'));
+COMMIT;
+```
+
+Cada tipo vuelve a subir de versión y `catalogo_cambio` guarda `activado`. La columna y los disparadores se dejan: con todas las instituciones activas no cambian nada. Revertir solo el código no requiere tocar la base (el backend viejo ignora la columna).
+
+### 53.5 Pruebas
+
+- Backend: `cd backend && python -m pytest -q` (1566 pasan; las nuevas están en `backend/tests/test_instituciones_originales.py`, más un ajuste en `test_contenido_tramite.py`).
+- Frontend: `npm run lint` y `npm test` (450 pasan; sin cambios en la interfaz).
+- Base: `database/pruebas-instituciones-originales.sql` (columna, 6 y 6, tipos inactivos con su rastro, permisos de `app_role`, barrera y reversión) y `database/pruebas-directorio.sql` (ajustada: el contenido de la 023 sigue ahí y es válido; solo está activo lo de las 6 originales).
