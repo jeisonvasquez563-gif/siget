@@ -6,6 +6,12 @@ Registro cronológico de cada cambio significativo del proyecto. Formato inspira
 
 ## [Sin liberar] — en desarrollo
 
+### Vuelta a las 6 instituciones originales (runbook 53, 3-dic-2026)
+- **Se ocultan, no se borran:** Registro Público de Panamá, Ministerio de Comercio e Industrias (Panamá Emprende), ATTT, MEDUCA, IDAAN y Municipio de San Miguelito (las de la 023) quedan inactivas, con sus 17 tipos de trámite desactivados. `catalogo_cambio` es inalterable y guarda filas de esos tipos, así que no se borra nada. El Directorio, «Iniciar un trámite», las consolas y el login del personal muestran solo las 6 originales (Alcaldía, Ministerio Público / 311, AMPYME, MINSA, MOP y MiAmbiente).
+- **Migración 024:** columna `siget.institucion.activa` (`NOT NULL DEFAULT true`), las 6 de la 023 en `false` (por nombre) y sus tipos en `activo = false` (la base deja `desactivado` en `catalogo_cambio`). Sin permisos nuevos: `app_role` no tiene `UPDATE` sobre `institucion`. Barrera en la base: dos disparadores impiden membresías nuevas y tipos activos en una institución inactiva. Idempotente. Pruebas: `database/pruebas-instituciones-originales.sql`; `pruebas-directorio.sql` ajustada.
+- **Backend:** `Institucion.activa` y filtro `activa=True` en `/catalogo/instituciones/`, `/auth/instituciones/`, `/catalogo/tipos-tramite/` y en las altas de coordinación de la plataforma. `verificar_tramites` y `demo/ensayo.py` esperan las 6 originales y comprueban las ocultas contra la base. Backend 1566 pruebas; frontend sin cambios (450).
+- **Despliegue:** la base primero, el código después. Revertir: `activa = true` y reactivar los tipos (runbook 53.4).
+
 ### Prueba de penetración propia, tanda A de nginx, registro abierto y parches (runbook 52, 2-dic-2026)
 - **Informe:** `docs/analisis-seguridad/pentest-2026-12-02/` (Nmap, sqlmap 1.10.11, OWASP ZAP 2.17.0 y 59 controles manuales contra la URL pública). Sin vulnerabilidades explotables; las 5 alertas Altas de ZAP (40018) son falsos positivos verificados a mano. Hallazgo real de riesgo medio: el bloqueo por cuenta permite el bloqueo deliberado de un usuario conocido (corrección de fondo pendiente).
 - **nginx:** `OPTIONS` fuera de los métodos permitidos (405) y `Cross-Origin-Resource-Policy: same-origin`, ya en `infra/podman/vm1-app-backend/nginx.conf`.
