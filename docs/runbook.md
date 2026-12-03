@@ -2836,3 +2836,15 @@ Por si una red (por ejemplo, la de la universidad) filtra `*.ts.net`. Preparado 
   - nginx registró la IP pública real del cliente: Cloudflare la agrega en `X-Forwarded-For` y el `set_real_ip_from 192.168.159.137/32` de 50.3 la toma;
   - apagado: la URL responde 530.
 - **Diferencias con Funnel:** el TLS público lo termina Cloudflare, que ve el tráfico descifrado y se interpone en una prueba de penetración (su protección puede filtrar ataques). Por eso es solo un respaldo.
+
+### 50.9 Respaldo previo a la prueba de penetración
+
+El profesor va a hacer una prueba de penetración contra la URL pública. Antes de que empiece se tomó un respaldo verificado. Fue el 2 de diciembre de 2026 a las 18:59, en VM2, con `siget-respaldo.service`: `pg_dump`, restauración de prueba y comparación con la base viva.
+
+- **Resultado:** `tramites_demo-20261202-185952.dump` (298 061 bytes, 21 tablas), con la restauración probada.
+- **Copia fuera de la rotación:** `/var/backups/siget/pre-pentest-tramites_demo-20261202-185952.dump`, SHA-256 `cdbc3455e1c07a94…`. Quedan 49 GB libres.
+- **Cómo volver a este estado** después de la prueba: restaurar esa copia con `pg_restore`. El procedimiento base es el de 16.6, que es de antes del contenedor: hay que adaptarlo a `psql-contenedor.sh` y probarlo primero en una base desechable, como hace `siget-respaldo.sh` (33.4).
+  - La tabla de auditoría es de solo inserción, así que restaurar **borra la evidencia de la prueba**.
+  - Antes de restaurar, exportar los eventos de seguridad y las alertas del período de la prueba para el informe.
+- **Pendiente:** el respaldo vive solo en VM2. Una copia fuera de esa máquina sigue siendo una decisión abierta.
+- **Evidencia:** `docs/sdlc/evidencia/23_respaldo_pre_pentest.{txt,png}`.
