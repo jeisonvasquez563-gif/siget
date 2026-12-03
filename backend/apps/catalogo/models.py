@@ -8,6 +8,8 @@ class Institucion(ModeloDeEsquema):
 
     nombre = models.TextField(unique=True)
     tipo = models.TextField(choices=TIPOS)
+    # Migración 024: una institución inactiva (activa = false) no se ofrece a la ciudadanía ni para elegir; nunca se borra (catalogo_cambio es inalterable)
+    activa = models.BooleanField(default=True)
 
     class Meta(ModeloDeEsquema.Meta):
         db_table = "institucion"

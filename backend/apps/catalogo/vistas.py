@@ -22,13 +22,13 @@ class _Lectura(APIView):
 
 class InstitucionesLista(_Lectura):
     def get(self, request):
-        return Response([{"id": i.pk, "nombre": i.nombre, "tipo": i.tipo} for i in Institucion.objects.order_by("id")])
+        return Response([{"id": i.pk, "nombre": i.nombre, "tipo": i.tipo} for i in Institucion.objects.filter(activa=True).order_by("id")])
 
 
 class TiposTramiteLista(_Lectura):
     def get(self, request):
-        # Un tipo desactivado no se ofrece para trámites nuevos (migración 020): la coordinación lo ve en su propio módulo
-        consulta = TipoTramite.objects.filter(activo=True).select_related("institucion").order_by("id")
+        # Un tipo desactivado no se ofrece para trámites nuevos (migración 020): la coordinación lo ve en su propio módulo. Tampoco los de una institución inactiva (024)
+        consulta = TipoTramite.objects.filter(activo=True, institucion__activa=True).select_related("institucion").order_by("id")
         crudo = request.query_params.get("institucion")
         if crudo is not None:
             if not crudo.isascii() or not crudo.isdigit() or entero_positivo(int(crudo)) is None:

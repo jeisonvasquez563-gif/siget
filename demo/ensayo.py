@@ -185,7 +185,8 @@ paso(e == 200 and isinstance((d or {}).get("no_leidas"), int), "la campana: /not
 antes = len(lista["resultados"])
 paso(antes >= 3 and all("solicitante_id" not in t for t in lista["resultados"]), "ve sus trámites y ningún dato interno del personal", antes)
 e, instituciones = ana.pedir("GET", "/catalogo/instituciones/")
-paso(e == 200 and len(instituciones) >= 12, "el directorio (catálogo público) trae al menos 12 instituciones, con las reales nuevas", len(instituciones))
+paso(e == 200 and sorted(i["nombre"] for i in instituciones) == sorted(["Alcaldía (Municipio de Panamá)", "Ministerio Público / 311", "AMPYME", "MINSA", "MOP", "MiAmbiente"]),
+     "el directorio (catálogo público) trae las 6 instituciones originales y ninguna de las ocultas por la 024", len(instituciones))
 paso(all(i["tipo"] != "demostracion" for i in instituciones), "ninguna institución del catálogo es de tipo demostración")
 mop = next(i["id"] for i in instituciones if i["nombre"] == "MOP")
 minsa = next(i["id"] for i in instituciones if i["nombre"] == "MINSA")

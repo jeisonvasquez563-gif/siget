@@ -486,4 +486,4 @@ def test_el_catalogo_publico_no_muestra_los_tipos_desactivados(monkeypatch):
     peticion = APIRequestFactory().get("/catalogo/tipos-tramite/", secure=True)
     force_authenticate(peticion, user=SimpleNamespace(usuario=SimpleNamespace(pk=7), claims=SimpleNamespace(scope="completo"), is_authenticated=True, pk=7))
     assert catalogo.TiposTramiteLista.as_view()(peticion).status_code == 200
-    assert filtros[0] == {"activo": True}
+    assert filtros[0] == {"activo": True, "institucion__activa": True}  # y los de una institución inactiva tampoco (024)

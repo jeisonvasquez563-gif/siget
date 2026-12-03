@@ -71,7 +71,7 @@ class InstitucionesPublicas(APIView):
     throttle_scope = "anon"
 
     def get(self, request):
-        return Response([{"id": i.pk, "nombre": i.nombre} for i in Institucion.objects.order_by("nombre")])
+        return Response([{"id": i.pk, "nombre": i.nombre} for i in Institucion.objects.filter(activa=True).order_by("nombre")])
 
 
 @method_decorator(transaction.non_atomic_requests, name="dispatch")

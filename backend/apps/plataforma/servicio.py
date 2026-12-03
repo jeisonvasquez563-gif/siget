@@ -188,7 +188,7 @@ def proponer(operador, accion, datos, ip):
             errores.append("una cuenta de plataforma no puede ser coordinadora de una institución")
         elif persona.estado_cuenta != "activa":
             errores.append("la cuenta no está activa")
-        if not Institucion.objects.filter(pk=objetivo["institucion_id"]).exists():
+        if not Institucion.objects.filter(pk=objetivo["institucion_id"], activa=True).exists():
             errores.append("la institución no existe")
         elif persona is not None and Membresia.objects.filter(usuario=persona, institucion_id=objetivo["institucion_id"], rol="coordinador_institucional").exists():
             errores.append("ya es coordinadora de esa institución")
@@ -237,7 +237,7 @@ def _aplicar(operador, aprobacion):
         Institucion.objects.create(nombre=objetivo["nombre"], tipo=objetivo["tipo"])
         return Resultado(True, "ok")
     persona = Usuario.objects.filter(username=objetivo.get("usuario")).first()
-    inst = Institucion.objects.filter(pk=objetivo.get("institucion_id")).first()
+    inst = Institucion.objects.filter(pk=objetivo.get("institucion_id"), activa=True).first()
     if persona is None or inst is None or persona.rol_plataforma != "ninguno" or persona.estado_cuenta != "activa":
         return Resultado(False, "datos_invalidos", detalle={"errores": ["la persona o la institución ya no son válidas para este alta"]})
     equipo.dar_rol(persona, inst, "coordinador_institucional", operador)  # crea la membresía o reactiva una revocada
