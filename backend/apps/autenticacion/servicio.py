@@ -71,6 +71,7 @@ def _crear_sesion(usuario, scope, ip, ahora, evento, vencimiento_anterior=None) 
     return Resultado(True, evento, access=access, refresh=refresh, scope=scope, expira_en=settings.SIGET_ACCESS_TTL_SEGUNDOS)
 
 
+# CONTROL DE INTENTOS FALLIDOS: cuántos bloqueos lleva la cuenta, para elegir el escalón del próximo (5, 15 o 60 minutos; ver bloqueo.py)
 def _bloqueos_recientes(usuario_id, ahora) -> int:
     """Bloqueos de la cuenta desde su último inicio de sesión exitoso (con tope de 24 h): define el escalón del próximo."""
     desde = ahora - bloqueo.MEMORIA
@@ -81,6 +82,8 @@ def _bloqueos_recientes(usuario_id, ahora) -> int:
     return EventoSeguridad.objects.filter(actor_id=usuario_id, evento="cuenta_bloqueada", creado_en__gt=desde).count()
 
 
+# CONTROL DE INTENTOS FALLIDOS: cada contraseña o código incorrecto pasa por aquí. Suma 1 al contador; al 3.º fallo bloquea la cuenta
+# (bloqueo.tras_fallo) y deja el evento «cuenta_bloqueada» en la bitácora de seguridad (inalterable).
 def _registrar_fallo(usuario, ip, ahora, motivo, evento="login_fallido") -> Resultado:
     """Cuenta el fallo para el bloqueo progresivo. `evento` solo cambia cómo se llama en la bitácora (el cambio de contraseña
     desde la sesión usa `cambio_contrasena_fallido`); el conteo y el bloqueo son los mismos."""
@@ -159,12 +162,14 @@ def iniciar_sesion(username, password, codigo_mfa, ip, ahora=None, canal=None, i
             contrasenas.verificacion_falsa(password)
             registrar_evento(None, "login_fallido", ip, {"motivo": "usuario_desconocido", "huella": _huella(username)})
             return Resultado(False, "credenciales_invalidas")
+        # CONTROL DE INTENTOS FALLIDOS: una cuenta bloqueada no entra ni con la contraseña correcta. Se hace igual el cálculo de Argon2
+        # (verificacion_falsa) para que el tiempo de respuesta no delate que está bloqueada.
         if bloqueo.esta_bloqueado(usuario.bloqueado_hasta, ahora):
             contrasenas.verificacion_falsa(password)
             registrar_evento(usuario.pk, "login_rechazado_bloqueada", ip)
             return Resultado(False, "credenciales_invalidas")
         if not contrasenas.verificar(password, usuario.password_hash):
-            return _registrar_fallo(usuario, ip, ahora, "contrasena_incorrecta")
+            return _registrar_fallo(usuario, ip, ahora, "contrasena_incorrecta")  # CONTROL DE INTENTOS FALLIDOS: contraseña incorrecta
         if usuario.estado_cuenta != "activa":
             registrar_evento(usuario.pk, "login_cuenta_no_activa", ip, {"estado": usuario.estado_cuenta})
             return Resultado(False, "credenciales_invalidas")
@@ -176,9 +181,9 @@ def iniciar_sesion(username, password, codigo_mfa, ip, ahora=None, canal=None, i
             secreto = mfa.descifrar(settings.SIGET_MFA_KEY, usuario.mfa_secreto)
             paso = mfa.paso_valido(secreto, codigo_mfa, ahora, usuario.mfa_ultimo_paso)
             if paso is None:
-                return _registrar_fallo(usuario, ip, ahora, "mfa_incorrecto")
+                return _registrar_fallo(usuario, ip, ahora, "mfa_incorrecto")  # CONTROL DE INTENTOS FALLIDOS: código TOTP incorrecto
 
-        campos = {"intentos_fallidos": 0, "bloqueado_hasta": None}
+        campos = {"intentos_fallidos": 0, "bloqueado_hasta": None}  # CONTROL DE INTENTOS FALLIDOS: entrar bien reinicia el contador
         if paso is not None:
             campos.update(mfa_ultimo_paso=paso, mfa_verificado_en=ahora)
         Usuario.objects.filter(pk=usuario.pk).update(**campos)
@@ -243,6 +248,7 @@ def enrolar_mfa(usuario, ip) -> Resultado:
     return Resultado(True, "enrolamiento", detalle={"secreto": secreto, "uri": mfa.uri_de_aprovisionamiento(secreto, usuario.username)})
 
 
+# CONTROL DE INTENTOS FALLIDOS: un código TOTP incorrecto dentro de una sesión (por ejemplo, al confirmar una acción sensible) también cuenta.
 def _codigo_incorrecto_en_sesion(usuario, ip, ahora, motivo) -> Resultado:
     """Un código malo dentro de una sesión también cuenta: 3 fallos bloquean y cierran todas las sesiones."""
     intentos, hasta = bloqueo.tras_fallo(usuario.intentos_fallidos, ahora)
@@ -396,6 +402,7 @@ def cambiar_contrasena(usuario_id, sesion_id, actual, nueva, ip, ahora=None) -> 
             registrar_evento(usuario.pk, "cambio_contrasena_rechazado_bloqueada", ip)
             return Resultado(False, "credenciales_invalidas")
         if not contrasenas.verificar(actual, usuario.password_hash):
+            # CONTROL DE INTENTOS FALLIDOS: equivocarse con la contraseña actual al cambiarla también cuenta; si bloquea, se cierran todas las sesiones
             fallo = _registrar_fallo(usuario, ip, ahora, "contrasena_actual_incorrecta", evento="cambio_contrasena_fallido")
             if Usuario.objects.filter(pk=usuario.pk, bloqueado_hasta__isnull=False).exists():
                 _revocar_todas(usuario.pk)

@@ -261,6 +261,7 @@ def cambiar_estado_cuenta(operador, objetivo, bloquear, motivo, ip):
         return Resultado(True, "cuenta_bloqueada")
     if objetivo.estado_cuenta != "bloqueada":
         return Resultado(False, "no_corresponde")  # una cuenta suspendida no la reactiva este rol
+    # CONTROL DE INTENTOS FALLIDOS: desbloquear pone el contador de fallos en 0 y levanta el bloqueo temporal
     Usuario.objects.filter(pk=objetivo.pk).update(estado_cuenta="activa", intentos_fallidos=0, bloqueado_hasta=None)
     registrar_evento(operador.pk, "cuenta_desbloqueada_por_operador", ip, {"objetivo": objetivo.pk})
     return Resultado(True, "cuenta_desbloqueada")
