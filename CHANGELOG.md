@@ -6,6 +6,13 @@ Registro cronológico de cada cambio significativo del proyecto. Formato inspira
 
 ## [Sin liberar] — en desarrollo
 
+### Prueba de penetración propia, tanda A de nginx, registro abierto y parches (runbook 52, 2-dic-2026)
+- **Informe:** `docs/analisis-seguridad/pentest-2026-12-02/` (Nmap, sqlmap 1.10.11, OWASP ZAP 2.17.0 y 59 controles manuales contra la URL pública). Sin vulnerabilidades explotables; las 5 alertas Altas de ZAP (40018) son falsos positivos verificados a mano. Hallazgo real de riesgo medio: el bloqueo por cuenta permite el bloqueo deliberado de un usuario conocido (corrección de fondo pendiente).
+- **nginx:** `OPTIONS` fuera de los métodos permitidos (405) y `Cross-Origin-Resource-Policy: same-origin`, ya en `infra/podman/vm1-app-backend/nginx.conf`.
+- **Registro abierto:** `SIGET_REGISTRO=abierto` en `siget-backend.container` (antes `invitacion`), a pedido del dueño del proyecto.
+- **Parches:** `dnf upgrade --security` en VM1 y VM2 con reinicio; ensayo 137/137 después.
+- **Runbook:** nueva sección 52 con el procedimiento de desbloqueo de emergencia, y 50.4 actualizado.
+
 ### Blindaje previo a la prueba de penetración (runbook 51, 2-dic-2026)
 - **JSON mal formado:** responde `400 {"codigo": "cuerpo_invalido", "detalle": ...}` fijo; antes devolvía el mensaje del analizador con línea y columna.
 - **`OPTIONS` sin metadatos:** `DEFAULT_METADATA_CLASS: None` (ahora responde 405); no expone las descripciones internas de las vistas.

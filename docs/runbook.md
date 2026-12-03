@@ -2792,7 +2792,7 @@ Archivo `/home/siget/config/nginx.conf`, editado **en el mismo inodo** (`cat …
 Unidad `siget-backend.container` (respaldo `siget-backend.container.respaldo-2026-12-02-url.bak`), tres cambios, también en `infra/`:
 
 - el nombre público en `SIGET_ALLOWED_HOSTS`;
-- `SIGET_REGISTRO=invitacion`;
+- `SIGET_REGISTRO=abierto` (el 2 de diciembre de 2026 pasó de `invitacion` a `abierto` a pedido del dueño del proyecto; ver 52);
 - `SIGET_AVISO_DEMOSTRACION=true`.
 
 ### 50.5 Pruebas
@@ -2871,3 +2871,21 @@ Cinco cambios mínimos en el backend, sin tocar la autenticación ni el bloqueo 
 4. Tasas: con una cuenta de prueba, 21 `POST /tramites/` seguidos dan `429` en el 21; un `GET /tramites/` sigue respondiendo `200`.
 5. Caché: `SIGET_CACHE_DIR` (o `/tmp/siget-cache-<uid>`) no pasa de 10 000 archivos.
 6. Pruebas: `cd backend && python -m pytest -q` (1558 pasan; las nuevas están en `backend/tests/test_blindaje.py`) y, tras desplegar, el ensayo de 137 pasos debe seguir en verde.
+
+## 52. Prueba de penetración propia y parches (2 de diciembre de 2026)
+
+Prueba propia contra la URL pública, previa a la del profesor (3 de diciembre). El informe completo, con la evidencia de cada afirmación, está en [`docs/analisis-seguridad/pentest-2026-12-02/README.md`](./analisis-seguridad/pentest-2026-12-02/README.md).
+
+- **Resultado:** ninguna vulnerabilidad explotable en lo probado (Nmap, sqlmap, OWASP ZAP y 59 controles manuales). Las 5 alertas Altas de ZAP (40018, inyección SQL) se verificaron a mano y son falsos positivos. El único hallazgo real, de riesgo medio, es que el bloqueo es por cuenta: quien conozca un usuario lo puede bloquear con 3 contraseñas malas. La corrección de fondo queda pendiente.
+- **Registro abierto:** `SIGET_REGISTRO` pasó de `invitacion` a `abierto` a pedido del dueño del proyecto. Respaldo de la unidad: `siget-backend.container.respaldo-2026-12-02-registro.bak`. Ver 50.4.
+- **Tanda A (solo nginx de producción):** se quitó `OPTIONS` de los métodos permitidos (ahora 405) y se agregó `Cross-Origin-Resource-Policy: same-origin`. Se editó en el mismo inodo del archivo, con el respaldo `nginx.conf.respaldo-2026-12-02-blindaje`. Reflejado en `infra/podman/vm1-app-backend/nginx.conf`. La tanda B es la sección 51.
+- **Parches:** respaldo verificado previo `pre-parches-tramites_demo-20261202-212930.dump` y `dnf upgrade --security` en VM2 y VM1 (kernel 5.14.0-741.28.1), con reinicio de las dos. Quedaron 0 actualizaciones de seguridad pendientes. Tras el reinicio el pod y Funnel volvieron solos y el plan B (50.8) sigue apagado. Ensayo posterior 137 de 137 (`12_ensayo_tras_parches`). En VM1 había 10 actualizaciones críticas de PHP 8.3 de un checkpoint viejo, instalado pero inactivo, deshabilitado y sin puertos; quedó parcheado.
+- **Desbloqueo de emergencia de una cuenta:**
+  1. Lo normal: el operador de seguridad bloquea y desbloquea la cuenta desde su consola; eso limpia el bloqueo temporal (probado en `08_procedimiento_desbloqueo`).
+  2. Si bloquean al propio operador, en VM2 con `database/psql-contenedor.sh` (entra como `postgres` por el socket local):
+
+     ```bash
+     /tmp/psql-contenedor.sh -d tramites_demo -c "UPDATE siget.usuario SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE username = '<usuario>'"
+     ```
+
+- **Pendientes después de la prueba:** corrección de fondo del bloqueo (contar los fallos por cuenta e IP, o bloquear solo cuando falla el TOTP con la contraseña correcta, y que «desbloquear» limpie `bloqueado_hasta` sin bloquear antes); `client_max_body_size` según la ruta; `CONN_MAX_AGE`; tramo verificado de tailscaled y cloudflared hacia nginx (hoy `https+insecure` y `--no-tls-verify`); imágenes base fijadas por digest y pip con `--require-hashes`; retirar el contenedor `siget-prueba`; igualar la inactividad de producción (2 minutos) con la del repositorio (R21).
