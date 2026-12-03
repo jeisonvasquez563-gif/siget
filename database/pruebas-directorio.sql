@@ -1,11 +1,13 @@
 -- ============================================================================
 -- SIGET: pruebas de la migracion 023 (directorio de instituciones: instituciones reales y sus tramites)
--- Se ejecuta como el superusuario del contenedor, DESPUES de aplicar las migraciones 020, 021 y 023, dentro de una transaccion que se
+-- Se ejecuta como el superusuario del contenedor, DESPUES de aplicar las migraciones 020, 021, 023 y 024, dentro de una transaccion que se
 -- revierte (no deja nada guardado):  psql -v ON_ERROR_STOP=1 -f pruebas-directorio.sql  ... y termina en ROLLBACK.
 -- Cada prueba imprime PASA o FALLA con RAISE NOTICE y al final hay un resumen.
 -- No depende de datos de prueba para lo que comprueba del catalogo (lee el catalogo real tal como lo dejo la migracion); solo crea una
 -- persona de prueba (p023_ciud) para comprobar que un tipo inactivo no admite tramites nuevos. No se usa psql -1 (el archivo ya trae su
 -- BEGIN y su ROLLBACK).
+-- La 024 dejo ocultas (activa = false, con sus tipos inactivos) las seis instituciones de la 023: aqui se comprueba que el contenido que
+-- sembro la 023 sigue en la base y es valido (no se borro); lo que esta activo y lo que esta oculto lo prueba pruebas-instituciones-originales.sql.
 -- Aun con ROLLBACK, correrlo consume valores de secuencias (ids de tipo_tramite, catalogo_cambio, usuario...): quedan huecos, no borrados.
 -- ============================================================================
 BEGIN;
@@ -65,33 +67,37 @@ BEGIN
                     'las seis instituciones sembradas por la 005 (incluidas MINSA, MOP y MiAmbiente) son de tipo real');
   PERFORM pg_temp.r((SELECT count(*) FROM siget.institucion WHERE tipo = 'demostracion') = 0,
                     'ninguna institucion queda con tipo demostracion (desaparece la etiqueta «Demostracion»)');
-  PERFORM pg_temp.r((SELECT count(*) FROM siget.institucion) >= 12, 'el catalogo publico tiene al menos 12 instituciones');
+  PERFORM pg_temp.r((SELECT count(*) FROM siget.institucion) >= 12, 'la base conserva las 12 instituciones (la 024 oculta seis, no borra ninguna)');
   PERFORM pg_temp.r(EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'siget.institucion'::regclass AND contype = 'c'
                               AND pg_get_constraintdef(oid) LIKE '%demostracion%'),
                     'el CHECK de institucion.tipo conserva el valor demostracion (lo usan las pruebas anteriores como dato de prueba)');
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 2. Tramites: existen, estan activos y son para la ciudadania
+-- 2. Tramites: existen y son para la ciudadania; solo los de las instituciones originales siguen activos (los otros 11 los dejo inactivos la 024)
 -- ---------------------------------------------------------------------------
 DO $$
 BEGIN
   PERFORM pg_temp.r((SELECT count(*) FROM _esperado e JOIN siget.institucion i ON i.nombre = e.institucion
                        JOIN siget.tipo_tramite t ON t.institucion_id = i.id AND t.nombre = e.tramite
-                      WHERE t.activo AND t.audiencia = 'ciudadania') = 14,
-                    'los 14 tramites para la ciudadania existen, estan activos y son de audiencia ciudadania');
+                      WHERE t.audiencia = 'ciudadania') = 14,
+                    'los 14 tramites para la ciudadania existen y son de audiencia ciudadania (no se borro ninguno)');
+  PERFORM pg_temp.r((SELECT count(*) FROM _esperado e JOIN siget.institucion i ON i.nombre = e.institucion
+                       JOIN siget.tipo_tramite t ON t.institucion_id = i.id AND t.nombre = e.tramite
+                      WHERE t.activo = i.activa) = 14,
+                    'cada uno esta activo solo si su institucion esta activa (3 activos: MINSA, MOP y MiAmbiente; 11 inactivos)');
   PERFORM pg_temp.r((SELECT count(*) FROM siget.institucion i WHERE i.nombre IN ('MINSA', 'MOP', 'MiAmbiente')
                         AND (SELECT count(*) FROM siget.tipo_tramite t WHERE t.institucion_id = i.id AND t.activo AND t.audiencia = 'ciudadania') = 1) = 3,
                     'MINSA, MOP y MiAmbiente tienen exactamente un tramite activo para la ciudadania (el de demostracion ya no cuenta)');
   PERFORM pg_temp.r((SELECT count(*) FROM siget.institucion i
                       WHERE i.nombre IN ('Registro Público de Panamá', 'Ministerio de Comercio e Industrias (Panamá Emprende)', 'ATTT', 'MEDUCA', 'IDAAN', 'Municipio de San Miguelito')
-                        AND (SELECT count(*) FROM siget.tipo_tramite t WHERE t.institucion_id = i.id AND t.activo AND t.audiencia = 'ciudadania') BETWEEN 1 AND 2) = 6,
-                    'cada institucion nueva tiene 1 o 2 tramites activos para la ciudadania');
+                        AND (SELECT count(*) FROM siget.tipo_tramite t WHERE t.institucion_id = i.id AND t.audiencia = 'ciudadania') BETWEEN 1 AND 2) = 6,
+                    'cada institucion nueva conserva sus 1 o 2 tramites para la ciudadania (hoy inactivos)');
   PERFORM pg_temp.r((SELECT count(*) FROM siget.institucion i JOIN siget.tipo_tramite t ON t.institucion_id = i.id
                       WHERE i.nombre IN ('Alcaldía (Municipio de Panamá)', 'Ministerio Público / 311', 'AMPYME', 'MINSA', 'MOP', 'MiAmbiente',
                                          'Registro Público de Panamá', 'Ministerio de Comercio e Industrias (Panamá Emprende)', 'ATTT', 'MEDUCA', 'IDAAN', 'Municipio de San Miguelito')
-                        AND t.nombre = 'Solicitud interinstitucional de información' AND t.audiencia = 'institucion' AND t.activo) = 12,
-                    'las 12 instituciones (las nuevas tambien) tienen su «Solicitud interinstitucional de informacion», solo para personal de otras instituciones');
+                        AND t.nombre = 'Solicitud interinstitucional de información' AND t.audiencia = 'institucion' AND t.activo = i.activa) = 12,
+                    'las 12 instituciones (las nuevas tambien) tienen su «Solicitud interinstitucional de informacion», solo para personal de otras instituciones (activa solo en las originales)');
   PERFORM pg_temp.r((SELECT bool_and(t.sla_dias BETWEEN 1 AND 30) FROM _esperado e JOIN siget.institucion i ON i.nombre = e.institucion
                        JOIN siget.tipo_tramite t ON t.institucion_id = i.id AND t.nombre = e.tramite),
                     'los plazos de los tramites nuevos son razonables (de 1 a 30 dias habiles)');
@@ -133,8 +139,9 @@ DECLARE
                          JOIN siget.tipo_tramite t ON t.institucion_id = i.id AND t.nombre = e.tramite);
 BEGIN
   EXECUTE 'SET LOCAL ROLE siget_owner';
-  INSERT INTO siget.tipo_tramite (institucion_id, nombre, sla_dias, audiencia, formulario, requisitos)
-  SELECT t.institucion_id, t.nombre || ' (copia p023)', t.sla_dias, t.audiencia, t.formulario, t.requisitos
+  -- La copia queda activa solo donde el original lo esta: la 024 no admite tipos activos en una institucion inactiva
+  INSERT INTO siget.tipo_tramite (institucion_id, nombre, sla_dias, audiencia, formulario, requisitos, activo)
+  SELECT t.institucion_id, t.nombre || ' (copia p023)', t.sla_dias, t.audiencia, t.formulario, t.requisitos, t.activo
     FROM siget.tipo_tramite t WHERE t.id = ANY (v_ids);
   GET DIAGNOSTICS v_filas = ROW_COUNT;
   SELECT count(*) INTO v_versiones FROM siget.tipo_tramite WHERE nombre LIKE '% (copia p023)' AND version = 1;
