@@ -35,6 +35,16 @@ class Registro:
         self.fallo_crear = None
 
 
+@pytest.fixture(autouse=True)
+def tasa_aislada(monkeypatch):
+    """Los topes de tasa de crear trámites y subir documentos usan una memoria nueva por prueba (el caché real es de archivo y sobreviviría entre ejecuciones)."""
+    import uuid
+
+    from django.core.cache.backends.locmem import LocMemCache
+    for clase in (vistas.TasaDeCreacion, vistas.TasaDeSubida):
+        monkeypatch.setattr(clase, "cache", LocMemCache(uuid.uuid4().hex, {}))
+
+
 @pytest.fixture
 def registro(monkeypatch):
     reg = Registro()

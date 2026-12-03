@@ -20,7 +20,7 @@ from rest_framework import status
 from rest_framework.exceptions import NotFound
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 
 from apps.auditoria.models import EventoAuditoria
@@ -109,7 +109,25 @@ class _Base(APIView):
         return Response(tramite_a_dict(tramite, self._es_personal(tramite), timezone.now(), detalle=True), status=http)
 
 
+class TasaDeCreacion(UserRateThrottle):
+    """Tope propio para crear trámites (solo el POST): cada uno es una fila más en la base y en la auditoría."""
+
+    scope = "crear_tramite"
+
+
+class TasaDeSubida(UserRateThrottle):
+    """Tope propio para subir documentos (solo el POST): cada uno ocupa disco cifrado, hasta el tamaño máximo permitido."""
+
+    scope = "subir_documentos"
+
+
 class TramitesColeccion(_Base):
+    def get_throttles(self):
+        throttles = super().get_throttles()
+        if self.request.method == "POST":
+            throttles.append(TasaDeCreacion())
+        return throttles
+
     def get(self, request):
         usuario = request.user.usuario
         # Listar no apunta a un trámite concreto: el PDP decide si esta persona puede ver trámites (los roles de
@@ -337,6 +355,12 @@ class TramiteDocumentos(_Base):
     """Lista los documentos de un trámite y recibe uno nuevo. Es la ÚNICA vista que acepta multipart; el resto, solo JSON."""
 
     parser_classes = [MultiPartParser]
+
+    def get_throttles(self):
+        throttles = super().get_throttles()
+        if self.request.method == "POST":
+            throttles.append(TasaDeSubida())
+        return throttles
 
     def get(self, request, pk):
         tramite = self._tramite_visible(pk)
