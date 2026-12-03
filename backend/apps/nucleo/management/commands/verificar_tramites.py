@@ -906,7 +906,8 @@ class Command(BaseCommand):
 
         def cuantos(persona):
             r = self._http("get", "/tramites/?limite=100", tok(persona))
-            return len(r.json()["resultados"]) if r.status_code == 200 else f"HTTP {r.status_code}"
+            # el total del listado, no el largo de una página: con más de 100 trámites visibles la página se corta en 100
+            return r.json()["total"] if r.status_code == 200 else f"HTTP {r.status_code}"
 
         # La base puede tener trámites de la demostración: se mide la línea base antes de crear los propios
         base_mop, base_minsa = cuantos(func_mop), cuantos(func_minsa)
