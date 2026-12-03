@@ -28,6 +28,7 @@ class Usuario(ModeloDeEsquema):
     mfa_secreto = models.TextField(null=True, blank=True)
     mfa_activo = models.BooleanField(default=False)
     mfa_ultimo_paso = models.BigIntegerField(null=True, blank=True)
+    # CONTROL DE INTENTOS FALLIDOS: fallos seguidos de la cuenta y hasta cuándo queda bloqueada (la lógica está en apps/autenticacion/bloqueo.py)
     intentos_fallidos = models.IntegerField(default=0)
     bloqueado_hasta = models.DateTimeField(null=True, blank=True)
     creado_en = models.DateTimeField(auto_now_add=True)

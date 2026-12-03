@@ -25,6 +25,7 @@ from .autenticacion import exige_scope
 
 ENCABEZADO_CSRF = "HTTP_X_SIGET_CSRF"
 COOKIE_PATH = "/auth/"
+# CONTROL DE INTENTOS FALLIDOS: el mismo mensaje para contraseña incorrecta, código incorrecto y cuenta bloqueada (no le dice a un atacante cuál fue)
 MENSAJE_GENERICO = "Credenciales inválidas o cuenta bloqueada temporalmente."
 
 
@@ -130,7 +131,7 @@ class RestablecerContrasena(_Publica):
 
 @method_decorator(transaction.non_atomic_requests, name="dispatch")
 class Login(_Publica):
-    throttle_scope = "login"
+    throttle_scope = "login"  # CONTROL DE INTENTOS FALLIDOS: como mucho 10 intentos de login por minuto por IP (config/settings.py)
 
     def post(self, request):
         datos = request.data if isinstance(request.data, dict) else {}
