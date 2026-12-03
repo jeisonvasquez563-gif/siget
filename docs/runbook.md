@@ -2952,3 +2952,28 @@ Cada tipo vuelve a subir de versión y `catalogo_cambio` guarda `activado`. La c
 - Backend: `cd backend && python -m pytest -q` (1566 pasan; las nuevas están en `backend/tests/test_instituciones_originales.py`, más un ajuste en `test_contenido_tramite.py`).
 - Frontend: `npm run lint` y `npm test` (450 pasan; sin cambios en la interfaz).
 - Base: `database/pruebas-instituciones-originales.sql` (columna, 6 y 6, tipos inactivos con su rastro, permisos de `app_role`, barrera y reversión) y `database/pruebas-directorio.sql` (ajustada: el contenido de la 023 sigue ahí y es válido; solo está activo lo de las 6 originales).
+
+### 53.5 Aplicado en producción (3 de diciembre de 2026)
+
+1. **Ensayo previo con ROLLBACK en VM2.** La 024 se probó con sus pruebas (28 de 28) y con `pruebas-directorio.sql` (24 de 24), en **dos transacciones separadas**: los dos archivos crean la misma tabla temporal `_res` y la misma función auxiliar `r()`. Después de cada ensayo, la columna `activa` no existía.
+2. **Respaldo verificado** `pre-024-tramites_demo-20261203-172315.dump` (21 tablas, restauración probada), SHA-256 `3b9055e8e5c6683f…`.
+3. **Migración 024:** 17 tipos desactivados y 6 instituciones inactivas. Quedan 6 activas (las originales) y 0 tipos activos en instituciones inactivas. Pruebas contra la base migrada: 28 de 28 y 24 de 24.
+4. **Backend:** imagen `f5a548ae8418` (respaldo de la anterior: `siget-backend:respaldo-2026-12-03` → `73129df7f744`). Verificaciones:
+   - `verificar_tramites` 317 de 317;
+   - `verificar_autenticacion` 200;
+   - `verificar_plataforma` 154;
+   - `verificar_politicas` 38;
+   - `verificar_equipo` 160;
+   - `verificar_auditoria` 34;
+   - `verificar_integracion` 15;
+   - esquema OK.
+   La inactividad sigue en 2 minutos.
+5. **Desde internet,** `/auth/instituciones/` devuelve las 6 originales. Ensayo completo: 137 de 137.
+6. **Evidencia:** `docs/sdlc/evidencia/24_migracion_024`, `24_despliegue_024` y `24_ensayo_024`.
+
+**Falla intermitente del respaldo encontrada al aplicar (pendiente de corregir).** Desde el reinicio de VM2 por los parches del 2 de diciembre, `siget-respaldo.service` a veces falla con «el volcado trae 0 (o 9) tablas y se esperaban 11», y el respaldo nocturno del 3 de diciembre no se generó.
+- **Lo que está sano:** el volcado se genera completo. Leído a mano trae 21 tablas.
+- **Lo que falla:** la verificación pasa el archivo a `podman exec -i ... pg_restore -l` por la entrada estándar, y esa entrada a veces llega cortada.
+- **La verificación hace su trabajo:** rechaza el respaldo en lugar de aceptar uno incompleto. Un «OK» sigue siendo confiable, porque restaura y compara con la base viva.
+- **Corrección propuesta:** no pasar el volcado por la entrada estándar. Copiarlo al contenedor con `podman cp` y pasarle la ruta a `pg_restore` y a la restauración de prueba.
+- **Mientras tanto:** confirmar cada respaldo con `systemctl status siget-respaldo` y reintentarlo si falla.

@@ -1,0 +1,15 @@
+# Respaldo de VM2 corregido (volcado por archivo y hash): 5 corridas seguidas del servicio
+# 2026-12-03 17:29:56  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/c045/paso-respaldo.sh
+permisos actuales: 750 root:root  contexto: system_u:object_r:bin_t:s0
+respaldo: /usr/local/sbin/siget-respaldo.sh.respaldo-2026-12-03
+instalado: 750 root:root system_u:object_r:bin_t:s0
+corrida 1: OK: tramites_demo-20261203-172957.dump (354350 bytes, 21 tablas), restauración probada y verificada contra la base viva
+corrida 2: OK: tramites_demo-20261203-173004.dump (354350 bytes, 21 tablas), restauración probada y verificada contra la base viva
+corrida 3: OK: tramites_demo-20261203-173011.dump (354350 bytes, 21 tablas), restauración probada y verificada contra la base viva
+corrida 4: OK: tramites_demo-20261203-173018.dump (354350 bytes, 21 tablas), restauración probada y verificada contra la base viva
+corrida 5: OK: tramites_demo-20261203-173025.dump (354350 bytes, 21 tablas), restauración probada y verificada contra la base viva
+== 5 de 5 corridas OK
+restos dentro del contenedor: 0  restos en /tmp del host: 0
+permisos de los volcados nuevos: -rw-------. root 
+# código de salida: 0

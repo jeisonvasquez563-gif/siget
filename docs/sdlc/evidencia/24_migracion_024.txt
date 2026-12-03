@@ -1,0 +1,16 @@
+# Migracion 024: respaldo verificado, aplicacion y pruebas contra la base migrada
+# 2026-12-03 17:23:14  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/c045/paso-024.sh
+== 1. Respaldo verificado (2026-12-03 17:23:15)
+OK: tramites_demo-20261203-172315.dump (347328 bytes, 21 tablas), restauración probada y verificada contra la base viva
+copia fuera de la rotacion: pre-024-tramites_demo-20261203-172315.dump  sha256 3b9055e8e5c6683f
+== 2. Migracion 024 (17:23:21)
+ALTER TABLE CREATE FUNCTION CREATE TRIGGER CREATE FUNCTION CREATE TRIGGER UPDATE 17 UPDATE 6 COMMIT 
+== 3. Estado: instituciones activas/inactivas y tipos activos en inactivas
+f|6 t|6 
+tipos activos en instituciones inactivas: 0
+activas: Alcaldía (Municipio de Panamá), Ministerio Público / 311, AMPYME, MINSA, MOP, MiAmbiente
+== 4. Pruebas contra la base ya migrada (terminan en ROLLBACK)
+pruebas-instituciones-originales.sql: RESUMEN: 28 de 28 comprobaciones PASAN, 0 FALLAN 
+pruebas-directorio.sql: RESUMEN: 24 de 24 comprobaciones PASAN, 0 FALLAN 
+# código de salida: 0
