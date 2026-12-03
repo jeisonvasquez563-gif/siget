@@ -2843,7 +2843,7 @@ El profesor va a hacer una prueba de penetración contra la URL pública. Antes 
 
 - **Resultado:** `tramites_demo-20261202-185952.dump` (298 061 bytes, 21 tablas), con la restauración probada.
 - **Copia fuera de la rotación:** `/var/backups/siget/pre-pentest-tramites_demo-20261202-185952.dump`, SHA-256 `cdbc3455e1c07a94…`. Quedan 49 GB libres.
-- **Cómo volver a este estado** después de la prueba: restaurar esa copia como en el runbook 32.2.
+- **Cómo volver a este estado** después de la prueba: restaurar esa copia con `pg_restore`. El procedimiento base es el de 16.6, que es de antes del contenedor: hay que adaptarlo a `psql-contenedor.sh` y probarlo primero en una base desechable, como hace `siget-respaldo.sh` (33.4).
   - La tabla de auditoría es de solo inserción, así que restaurar **borra la evidencia de la prueba**.
   - Antes de restaurar, exportar los eventos de seguridad y las alertas del período de la prueba para el informe.
 - **Pendiente:** el respaldo vive solo en VM2. Una copia fuera de esa máquina sigue siendo una decisión abierta.
