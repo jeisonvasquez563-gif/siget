@@ -9,6 +9,7 @@ Cada paso tiene su salida completa (`.txt`) y su captura (`.png`); las salidas l
 | [`correcciones/`](./correcciones/) | Pruebas del frontend y del backend antes y después de corregir, actualización de dependencias y despliegue de nginx en VM1 |
 | [`despues/`](./despues/) | Las mismas herramientas con los mismos parámetros sobre el código corregido y la plataforma ya desplegada, más el ensayo de la demostración |
 | [`herramientas/`](./herramientas/) | `captura.py` (ejecuta un comando y dibuja su salida real), `zap-plan.yaml` y `zap-plan-despues.yaml` (planes de ZAP) y `verificar_sqli.py` |
+| [`pentest-2026-12-02/`](./pentest-2026-12-02/) | Prueba de penetración propia contra la URL pública (2 de diciembre de 2026): informe, salidas, capturas y reportes de ZAP |
 
 ## Cómo se generaron las capturas
 
