@@ -1,4 +1,4 @@
-Django==5.2.18
+Django==6.1.3
 djangorestframework==3.18.3
 argon2-cffi==25.1.0
 psycopg[binary]==3.3.6
