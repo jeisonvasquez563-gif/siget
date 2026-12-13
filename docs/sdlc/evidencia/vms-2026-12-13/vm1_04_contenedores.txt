@@ -1,0 +1,49 @@
+# VM1 (app-backend): Podman rootless, pod, contenedores, imagenes y secretos
+# 2026-12-13 14:05:57  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm1 v1_04_contenedores.sh
+== Podman (rootless, usuario siget)
+podman version 5.8.2
+
+== Pod
+POD ID        NAME        STATUS      CREATED        INFRA ID      # OF CONTAINERS
+ee03fb2f93c1  siget       Running     5 minutes ago  1cffb7f591ae  3
+
+== Contenedores
+NAMES          IMAGE                                                   STATUS        PORTS
+siget-infra                                                            Up 5 minutes  0.0.0.0:8080->8080/tcp, 0.0.0.0:8443->8443/tcp
+siget-backend  localhost/siget-backend:dev                             Up 5 minutes  0.0.0.0:8080->8080/tcp, 0.0.0.0:8443->8443/tcp, 8000/tcp
+siget-nginx    registry.access.redhat.com/ubi9/nginx-126:1-1777855212  Up 5 minutes  0.0.0.0:8080->8080/tcp, 0.0.0.0:8443->8443/tcp
+
+== Imagenes (en uso y respaldos recientes para volver atras)
+REPOSITORY                                  TAG                           IMAGE ID      SIZE
+localhost/siget-backend                     dev                           c3e2f5cce940  1.17 GB
+localhost/siget-backend                     respaldo-2026-12-03b          f5a548ae8418  1.17 GB
+localhost/siget-backend                     respaldo-2026-12-03           73129df7f744  1.17 GB
+localhost/siget-backend                     respaldo-2026-12-02-blindaje  6c40892d3112  1.17 GB
+localhost/siget-backend                     final-candidata               c73aa6edf514  1.17 GB
+localhost/siget-backend                     respaldo-2026-12-02           c73aa6edf514  1.17 GB
+localhost/siget-backend                     catalogo-candidata            80b081c93383  1.17 GB
+   (total de imagenes guardadas: 57)
+
+== Volumenes
+DRIVER      VOLUME NAME
+local       siget-documentos
+
+== Secretos (solo nombres; el contenido nunca se muestra)
+NAME                         CREATED
+siget-docs-key               4 weeks ago
+siget-django-key             7 weeks ago
+siget-nginx-key              7 weeks ago
+siget-mfa-key                7 weeks ago
+siget-jwt-key                7 weeks ago
+siget-db-escalador-password  4 weeks ago
+siget-db-app-password        7 weeks ago
+siget-db-detector-password   2 weeks ago
+siget-nginx-crt              7 weeks ago
+siget-db-auditor-password    7 weeks ago
+siget-ca                     7 weeks ago
+
+== Endurecimiento del backend
+usuario=1001 solo-lectura=true no-new-privileges=[no-new-privileges] cap-drop=[CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_KILL CAP_NET_BIND_SERVICE CAP_SETFCAP CAP_SETGID CAP_SETPCAP CAP_SETUID CAP_SYS_CHROOT]
+nginx: solo-lectura=true cap-drop=[CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_KILL CAP_NET_BIND_SERVICE CAP_SETFCAP CAP_SETGID CAP_SETPCAP CAP_SETUID CAP_SYS_CHROOT]
+# código de salida: 0

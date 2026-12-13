@@ -1,0 +1,45 @@
+# VM2 (db-server): privilegios por rol (minimo privilegio)
+# 2026-12-13 14:07:11  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm2 v2_08_permisos.sh
+== Privilegios de tabla por rol (minimo privilegio)
+       rol       |       tabla       |  privilegios  
+-----------------+-------------------+---------------
+ app_role        | alerta_seguridad  | SELECT
+ app_role        | aprobacion        | INSERT,SELECT
+ app_role        | catalogo_cambio   | SELECT
+ app_role        | decision_pdp      | INSERT,SELECT
+ app_role        | documento         | INSERT,SELECT
+ app_role        | evento_auditoria  | INSERT,SELECT
+ app_role        | evento_seguridad  | INSERT,SELECT
+ app_role        | feriado           | SELECT
+ app_role        | institucion       | INSERT,SELECT
+ app_role        | invitacion        | INSERT,SELECT
+ app_role        | membresia         | INSERT,SELECT
+ app_role        | notificacion      | SELECT
+ app_role        | perfil            | INSERT,SELECT
+ app_role        | restablecimiento  | INSERT,SELECT
+ app_role        | rotacion_secreto  | INSERT,SELECT
+ app_role        | sesion            | INSERT,SELECT
+ app_role        | solicitud_derecho | INSERT,SELECT
+ app_role        | tipo_tramite      | INSERT,SELECT
+ app_role        | tramite           | INSERT,SELECT
+ app_role        | transicion        | SELECT
+ app_role        | usuario           | INSERT,SELECT
+ auditor_role    | alerta_seguridad  | SELECT
+ auditor_role    | aprobacion        | SELECT
+ auditor_role    | catalogo_cambio   | SELECT
+ auditor_role    | decision_pdp      | SELECT
+ auditor_role    | evento_auditoria  | SELECT
+ auditor_role    | evento_seguridad  | SELECT
+ auditor_role    | feriado           | SELECT
+ auditor_role    | rotacion_secreto  | SELECT
+ pgadmin_lectura | aprobacion        | SELECT
+ pgadmin_lectura | decision_pdp      | SELECT
+ pgadmin_lectura | evento_auditoria  | SELECT
+ pgadmin_lectura | institucion       | SELECT
+ pgadmin_lectura | membresia         | SELECT
+ pgadmin_lectura | tipo_tramite      | SELECT
+ pgadmin_lectura | tramite           | SELECT
+ pgadmin_lectura | transicion        | SELECT
+(37 rows)
+# código de salida: 0

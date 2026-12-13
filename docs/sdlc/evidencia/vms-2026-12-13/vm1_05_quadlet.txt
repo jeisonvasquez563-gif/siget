@@ -1,0 +1,102 @@
+# VM1 (app-backend): unidades Quadlet del pod, backend, nginx y volumen
+# 2026-12-13 14:06:06  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm1 v1_05_quadlet.sh
+== Unidades Quadlet en /home/siget/.config/containers/systemd
+total 28
+drwxr-xr-x. 2 siget siget 4096 dic  2 20:33 .
+drwxr-xr-x. 3 siget siget   21 oct 20 18:19 ..
+-rw-r--r--. 1 siget siget 1910 dic  2 20:33 siget-backend.container
+-rw-r--r--. 1 siget siget  267 nov 12 17:50 siget-documentos.volume
+-rw-r--r--. 1 siget siget  796 oct 22 18:20 siget-nginx.container
+-rw-r--r--. 1 siget siget  277 oct 20 18:19 siget.pod
+
+-------- siget.pod
+[Pod]
+PodName=siget
+# nginx es la única puerta de entrada. Los puertos son altos porque los contenedores rootless no pueden usar
+# los menores a 1024 (y Apache del checkpoint PHP sigue ocupando el 80 hasta que se retire, semana 6).
+PublishPort=8443:8443
+PublishPort=8080:8080
+
+-------- siget-backend.container
+[Unit]
+Description=Backend Django de SIGET (gunicorn) en el pod siget
+
+[Container]
+Image=localhost/siget-backend:dev
+ContainerName=siget-backend
+Pod=siget.pod
+# Los secretos llegan montados; nada de esto está en el repositorio ni en la imagen
+Secret=siget-db-app-password,mode=0444
+Secret=siget-django-key,mode=0444
+Secret=siget-ca,mode=0444
+Secret=siget-jwt-key,mode=0444
+Secret=siget-mfa-key,mode=0444
+Secret=siget-db-auditor-password,mode=0444
+Secret=siget-docs-key,mode=0444
+Environment=SIGET_DB_PASSWORD_FILE=/run/secrets/siget-db-app-password
+Environment=SIGET_SECRET_KEY_FILE=/run/secrets/siget-django-key
+Environment=SIGET_DB_SSLROOTCERT=/run/secrets/siget-ca
+Environment=SIGET_JWT_KEY_FILE=/run/secrets/siget-jwt-key
+Environment=SIGET_MFA_KEY_FILE=/run/secrets/siget-mfa-key
+# La consola de auditoría lee con su propio rol de base de datos (solo lectura)
+Environment=SIGET_DB_AUDITOR_PASSWORD_FILE=/run/secrets/siget-db-auditor-password
+# Documentos adjuntos (PT-8): cada archivo se cifra con esta clave; viven en su propio volumen (el resto es de solo lectura)
+Environment=SIGET_DOCS_KEY_FILE=/run/secrets/siget-docs-key
+Environment=SIGET_DOCS_DIR=/datos/documentos
+Volume=siget-documentos.volume:/datos:Z,U
+# El sistema de archivos es de solo lectura: gunicorn escribe su socket de control en /tmp (tmpfs)
+Environment=HOME=/tmp
+Environment=SIGET_ALLOWED_HOSTS=192.168.159.137,192.168.100.10,100.104.206.118,app-backend,localhost,siget-app-backend.tail2b0d88.ts.net
+Environment=SIGET_INACTIVIDAD_MINUTOS=2
+Environment=SIGET_REGISTRO=abierto
+Environment=SIGET_AVISO_DEMOSTRACION=true
+# Escucha solo dentro del pod: únicamente nginx (mismo pod) puede alcanzarlo
+Exec=gunicorn config.wsgi:application --bind 127.0.0.1:8000 --workers 3 --access-logfile -
+NoNewPrivileges=true
+DropCapability=ALL
+ReadOnly=true
+Tmpfs=/tmp
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target
+
+-------- siget-nginx.container
+[Unit]
+Description=nginx de SIGET (TLS 1.3, única puerta de entrada) en el pod siget
+After=siget-backend.service
+
+[Container]
+Image=registry.access.redhat.com/ubi9/nginx-126:1-1777855212
+ContainerName=siget-nginx
+Pod=siget.pod
+Volume=/home/siget/config/nginx.conf:/etc/nginx/nginx.conf:ro,Z
+# La interfaz (SPA) compilada; se copia con `deploy-frontend` (ver README)
+Volume=/home/siget/frontend:/usr/share/nginx/html:ro,Z
+# Certificado y clave TLS como podman secret; la clave solo la lee el usuario de nginx (uid 1001)
+Secret=siget-nginx-crt,mode=0444
+Secret=siget-nginx-key,uid=1001,gid=0,mode=0400
+Exec=nginx -g "daemon off;"
+NoNewPrivileges=true
+DropCapability=ALL
+ReadOnly=true
+Tmpfs=/tmp
+Tmpfs=/var/log/nginx
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target
+
+-------- siget-documentos.volume
+# SIGET: volumen de los documentos adjuntos (PT-8). Solo contiene archivos CIFRADOS con AES-256-GCM (siget-docs-key).
+# ~/.config/containers/systemd/siget-documentos.volume   (usuario siget en VM1). Lo incluye el respaldo de VM1.
+[Volume]
+VolumeName=siget-documentos
+# código de salida: 0
