@@ -1,0 +1,43 @@
+# VM2 (db-server): SSH endurecido, cuentas, sudo y parches
+# 2026-12-13 14:06:42  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm2 03_ssh_usuarios.sh
+== SSH efectivo (sshd -T)
+port 22
+logingracetime 120
+maxauthtries 3
+clientaliveinterval 0
+permitrootlogin no
+pubkeyauthentication yes
+passwordauthentication no
+kbdinteractiveauthentication no
+x11forwarding no
+allowtcpforwarding yes
+
+== Endurecimiento propio
+-- /etc/ssh/sshd_config.d/*siget*
+cat: '/etc/ssh/sshd_config.d/*siget*': No existe el fichero o el directorio
+
+== Cuentas con shell (sin claves ni hashes)
+root uid=0 /root /bin/bash
+jeison_vasquez uid=1000 /home/jeison_vasquez /bin/bash
+postgres uid=26 /var/lib/pgsql /bin/bash
+simna_degracia uid=1001 /home/simna_degracia /bin/bash
+gabriel_gonzalez uid=1002 /home/gabriel_gonzalez /bin/bash
+andy_martinez uid=1003 /home/andy_martinez /bin/bash
+joel_medina uid=1004 /home/joel_medina /bin/bash
+jorge_medina uid=1005 /home/jorge_medina /bin/bash
+bradley_morales uid=1006 /home/bradley_morales /bin/bash
+anyurie_sanchez uid=1007 /home/anyurie_sanchez /bin/bash
+walter_sanjur uid=1008 /home/walter_sanjur /bin/bash
+siget uid=1009 /home/siget /bin/bash
+
+== Cuentas de servicio de SIGET
+siget uid=1009 /home/siget /bin/bash
+Linger=yes
+
+== Quien tiene sudo (grupo wheel)
+wheel:x:10:jeison_vasquez
+
+== Actualizaciones de seguridad pendientes
+0 pendientes
+# código de salida: 0

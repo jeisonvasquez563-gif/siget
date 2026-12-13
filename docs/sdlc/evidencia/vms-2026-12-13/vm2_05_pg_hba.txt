@@ -1,0 +1,13 @@
+# VM2 (db-server): pg_hba.conf (acceso por rol, origen y TLS)
+# 2026-12-13 14:06:53  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm2 v2_05_pg_hba.sh
+== pg_hba.conf (quien puede conectarse, desde donde y como)
+local   all             all                                     peer
+host    all             postgres        all                     reject
+hostssl tramites_demo   checkpoint_app  192.168.100.10/32       scram-sha-256
+hostssl tramites_demo   app_role        192.168.100.10/32       scram-sha-256
+hostssl tramites_demo   auditor_role     192.168.100.10/32       scram-sha-256
+hostssl tramites_demo   escalador_role   192.168.100.10/32       scram-sha-256
+hostssl all             pgadmin_lectura 192.168.100.10/32       scram-sha-256
+hostssl tramites_demo   detector_role    192.168.100.10/32       scram-sha-256
+# código de salida: 0

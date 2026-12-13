@@ -1,0 +1,47 @@
+# VM1 (app-backend): certificado TLS, cabeceras de seguridad e interfaz
+# 2026-12-13 14:06:27  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm1 v1_08_tls_interfaz.sh
+== Certificado TLS que presenta nginx
+subject=O=SIGET, CN=app-backend
+issuer=O=SIGET, OU=Ciberseguridad 5 UTP, CN=SIGET CA interna
+notBefore=Oct 20 23:18:56 2026 GMT
+notAfter=Oct 20 23:18:56 2027 GMT
+X509v3 Subject Alternative Name: 
+    IP Address:192.168.159.137, IP Address:192.168.100.10, IP Address:100.104.206.118, IP Address:127.0.0.1, DNS:app-backend, DNS:localhost
+
+== Protocolo y cifrado negociados
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+    Protocol  : TLSv1.3
+    Cipher    : TLS_AES_256_GCM_SHA384
+
+== Cabeceras de seguridad
+HTTP/2 200 
+strict-transport-security: max-age=31536000; includeSubDomains
+content-security-policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+x-content-type-options: nosniff
+x-frame-options: DENY
+referrer-policy: same-origin
+permissions-policy: camera=(), microphone=(), geolocation=()
+cross-origin-opener-policy: same-origin
+cross-origin-resource-policy: same-origin
+
+== Interfaz servida (/home/siget/frontend)
+total 12
+drwxr-xr-x.  3 siget siget   38 nov 30 19:15 .
+drwxr-x---. 16 siget siget 4096 nov 30 19:15 ..
+drwxr-xr-x.  2 siget siget 4096 nov 30 19:15 assets
+-rw-r--r--.  1 siget siget  519 nov 30 19:15 index.html
+archivo-latin-ext-standard-normal-7khWdh9v.woff2
+archivo-latin-standard-normal-DY7AcnAa.woff2
+archivo-vietnamese-standard-normal-rJmnGBSt.woff2
+favicon-Cv6qlule.svg
+ibm-plex-mono-cyrillic-400-normal-BSMlKf0J.woff2
+ibm-plex-mono-cyrillic-400-normal-CEL4l2ZJ.woff
+ibm-plex-mono-cyrillic-500-normal-Ael50iVv.woff
+ibm-plex-mono-cyrillic-500-normal-Bq9vWWag.woff2
+ibm-plex-mono-cyrillic-ext-400-normal-DMdlQ8Kv.woff
+ibm-plex-mono-cyrillic-ext-400-normal-xuaO2J-f.woff2
+
+== Documentos adjuntos (cifrados con AES-256-GCM; solo cantidad)
+archivos: 4
+# código de salida: 0

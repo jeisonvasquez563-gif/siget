@@ -1,0 +1,52 @@
+# VM1 (app-backend): sistema, hardware, discos y SELinux
+# 2026-12-13 15:23:10  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash /c/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm1 01_sistema.sh
+== hostnamectl
+ Static hostname: app-backend
+       Icon name: computer-vm
+         Chassis: vm 🖴
+  Virtualization: vmware
+Operating System: Rocky Linux 9.9 (Blue Onyx)
+     CPE OS Name: cpe:/o:rocky:rocky:9::baseos
+          Kernel: Linux 5.14.0-741.34.1.el9_9.x86_64
+    Architecture: x86-64
+ Hardware Vendor: VMware, Inc.
+  Hardware Model: VMware Virtual Platform
+Firmware Version: 6.00
+
+== Sistema operativo
+VERSION_ID="9.9"
+PRETTY_NAME="Rocky Linux 9.9 (Blue Onyx)"
+
+== Kernel y tiempo encendido
+5.14.0-741.34.1.el9_9.x86_64
+ 15:23:12 up 1 min,  0 users,  load average: 2.71, 0.81, 0.28
+
+== CPU y memoria
+CPU(s):                                   2
+CPU(s) del nodo NUMA 0:                   0,1
+               total        used        free      shared  buff/cache   available
+Mem:           3.8Gi       866Mi       2.7Gi        16Mi       546Mi       3.0Gi
+Swap:          4.2Gi          0B       4.2Gi
+
+== Discos
+NAME          SIZE TYPE FSTYPE      MOUNTPOINTS
+sr0           2.4G rom  iso9660     
+nvme0n1        80G disk             
+├─nvme0n1p1     1G part xfs         /boot
+└─nvme0n1p2    79G part LVM2_member 
+  ├─rlm-root 50.3G lvm  xfs         /
+  ├─rlm-swap  4.2G lvm  swap        [SWAP]
+  └─rlm-home 24.5G lvm  xfs         /home
+
+S.ficheros           Tamaño Usados  Disp Uso% Montado en
+/dev/mapper/rlm-root    51G   3.3G   47G   7% /
+/dev/nvme0n1p1         960M   462M  499M  49% /boot
+/dev/mapper/rlm-home    25G   2.1G   23G   9% /home
+
+== SELinux
+Enforcing
+Loaded policy name:             targeted
+Current mode:                   enforcing
+Max kernel policy version:      33
+# código de salida: 0

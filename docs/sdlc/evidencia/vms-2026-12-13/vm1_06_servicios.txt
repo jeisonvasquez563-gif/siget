@@ -1,0 +1,49 @@
+# VM1 (app-backend): servicios, temporizadores, configuracion del backend y plan B
+# 2026-12-13 14:06:13  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm1 v1_06_servicios.sh
+== Servicios de SIGET (systemd del usuario siget)
+siget-backend.service loaded active running
+siget-detectar.service loaded inactive dead
+siget-documentos-volume.service loaded active exited
+siget-escalar.service loaded inactive dead
+siget-nginx.service loaded active running
+siget-pod.service loaded active running
+siget-detectar.timer loaded active waiting
+siget-escalar.timer loaded active waiting
+
+== Temporizadores
+NEXT                        LEFT          LAST                        PASSED       UNIT                         ACTIVATES
+Sun 2026-12-13 14:10:02 EST 3min 48s left Sun 2026-12-13 14:05:35 EST 39s ago      siget-detectar.timer         siget-detectar.service
+Sun 2026-12-13 15:05:43 EST 59min left    Sun 2026-12-13 14:05:35 EST 39s ago      siget-escalar.timer          siget-escalar.service
+Mon 2026-12-14 14:05:35 EST 23h left      Sun 2026-12-13 14:05:35 EST 39s ago      systemd-tmpfiles-clean.timer systemd-tmpfiles-clean.service
+-                           -             Sun 2026-12-13 14:02:29 EST 3min 44s ago grub-boot-success.timer      grub-boot-success.service
+
+
+== Salud de la API
+{"estado":"ok"}
+
+== Variables del backend (sin secretos)
+SIGET_ALLOWED_HOSTS=192.168.159.137,192.168.100.10,100.104.206.118,app-backend,localhost,siget-app-backend.tail2b0d88.ts.net
+SIGET_AVISO_DEMOSTRACION=true
+SIGET_DB_SSLROOTCERT=/run/secrets/siget-ca
+SIGET_DOCS_DIR=/datos/documentos
+SIGET_INACTIVIDAD_MINUTOS=2
+SIGET_REGISTRO=abierto
+
+== Plan B de la URL publica (apagado)
+inactive
+static
+[Unit]
+Description=SIGET plan B: tunel rapido de Cloudflare hacia nginx
+After=network-online.target
+Wants=network-online.target
+[Service]
+DynamicUser=yes
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --url https://127.0.0.1:8443 --no-tls-verify --http-host-header siget-app-backend.tail2b0d88.ts.net
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+# código de salida: 0

@@ -1,0 +1,53 @@
+# VM1 (app-backend): red, puertos, firewall y Tailscale Funnel
+# 2026-12-13 14:05:45  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm1 02_red.sh
+== Interfaces
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+ens160           UP             192.168.159.137/24 fe80::20c:29ff:fefe:9379/64 
+ens224           UP             192.168.100.10/24 
+tailscale0       UNKNOWN        100.104.206.118/32 fd7a:115c:a1e0::738:ce77/128 fe80::2eef:4dd0:b767:3903/64 
+
+== Rutas
+default via 192.168.159.2 dev ens160 proto dhcp src 192.168.159.137 metric 100 
+192.168.100.0/24 dev ens224 proto kernel scope link src 192.168.100.10 metric 101 
+192.168.159.0/24 dev ens160 proto kernel scope link src 192.168.159.137 metric 100 
+
+== Puertos en escucha (TCP)
+State  Recv-Q Send-Q                         Local Address:Port  Peer Address:PortProcess                                
+LISTEN 0      4096              100.104.206.118%tailscale0:443        0.0.0.0:*    tailscaled
+LISTEN 0      128                                  0.0.0.0:22         0.0.0.0:*    sshd
+LISTEN 0      4096              100.104.206.118%tailscale0:60739      0.0.0.0:*    tailscaled
+LISTEN 0      128                                        *:8080             *:*    pasta.avx2
+LISTEN 0      4096   [fd7a:115c:a1e0::738:ce77]%tailscale0:62309         [::]:*    tailscaled
+LISTEN 0      4096   [fd7a:115c:a1e0::738:ce77]%tailscale0:443           [::]:*    tailscaled
+LISTEN 0      128                                        *:8443             *:*    pasta.avx2
+LISTEN 0      128                                     [::]:22            [::]:*    sshd
+
+== Firewall (firewalld)
+public
+  interfaces: ens160 ens224
+public (active)
+  target: default
+  icmp-block-inversion: no
+  interfaces: ens160 ens224
+  sources: 
+  services: dhcpv6-client ssh
+  ports: 8443/tcp 8080/tcp
+  protocols: 
+  forward: yes
+  masquerade: no
+  forward-ports: 
+  source-ports: 
+  icmp-blocks: 
+  rich rules: 
+
+== Tailscale (solo este nodo)
+1.104.7
+100.104.206.118  siget-app-backend  jeisonvasquez563@  linux  -  
+
+# Funnel on:
+# Funnel on:
+#     - https://siget-app-backend.tail2b0d88.ts.net
+https://siget-app-backend.tail2b0d88.ts.net (Funnel on)
+|-- / proxy https+insecure://127.0.0.1:8443
+# código de salida: 0
