@@ -175,7 +175,8 @@ class Command(BaseCommand):
         r = self._http("/auditoria/seguridad/?limite=10", tok[auditor.username])
         self._paso("lista los eventos de seguridad", r.status_code == 200 and len(r.json()["resultados"]) > 0)
         # Los últimos eventos pueden ser todos del escalamiento automático (sin actor): se pide el listado de alguien que sí actuó
-        con_actor = EventoAuditoria.objects.filter(actor__isnull=False).values_list("actor_id", flat=True).first()
+        # Con la conexión del auditor (la que usa el listado): para la de la aplicación, sin contexto, la RLS no deja ver ningún evento
+        con_actor = EventoAuditoria.objects.using("auditoria").filter(actor__isnull=False).values_list("actor_id", flat=True).first()
         r = self._http(f"/auditoria/tramites/?actor={con_actor}&limite=10", tok[auditor.username])
         filas = r.json()["resultados"] if r.status_code == 200 else []
         self._paso("lista los eventos de los trámites, con quién actuó", r.status_code == 200 and filas and all(e["actor"] for e in filas), len(filas))
