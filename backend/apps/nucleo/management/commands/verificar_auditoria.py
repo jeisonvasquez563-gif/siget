@@ -18,6 +18,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.autenticacion import contrasenas, tokens
+from apps.auditoria.models import EventoAuditoria
 from apps.autenticacion.models import Sesion
 from apps.autorizacion import permisos
 from apps.catalogo.models import Institucion
@@ -173,8 +174,11 @@ class Command(BaseCommand):
         self._paso("filtra por política", r.status_code == 200 and all(f["politica"] == pol for f in r.json()["resultados"]), pol)
         r = self._http("/auditoria/seguridad/?limite=10", tok[auditor.username])
         self._paso("lista los eventos de seguridad", r.status_code == 200 and len(r.json()["resultados"]) > 0)
-        r = self._http("/auditoria/tramites/?limite=10", tok[auditor.username])
-        self._paso("lista los eventos de los trámites, con quién actuó", r.status_code == 200 and any(e["actor"] for e in r.json()["resultados"]))
+        # Los últimos eventos pueden ser todos del escalamiento automático (sin actor): se pide el listado de alguien que sí actuó
+        con_actor = EventoAuditoria.objects.filter(actor__isnull=False).values_list("actor_id", flat=True).first()
+        r = self._http(f"/auditoria/tramites/?actor={con_actor}&limite=10", tok[auditor.username])
+        filas = r.json()["resultados"] if r.status_code == 200 else []
+        self._paso("lista los eventos de los trámites, con quién actuó", r.status_code == 200 and filas and all(e["actor"] for e in filas), len(filas))
 
         for filtro in ("resultado=todas", "politica=a;drop", "actor=-1", "actor=abc", "limite=0", "limite=101", "desplazamiento=-1"):
             r = self._http(f"/auditoria/decisiones/?{filtro}", tok[auditor.username])
