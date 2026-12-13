@@ -1,6 +1,6 @@
 # VM1 (app-backend): SSH endurecido, cuentas, sudo y parches
-# 2026-12-13 14:05:51  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
-$ bash C:/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm1 03_ssh_usuarios.sh
+# 2026-12-13 15:23:16  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash /c/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm1 03_ssh_usuarios.sh
 == SSH efectivo (sshd -T)
 port 22
 logingracetime 120
@@ -38,5 +38,5 @@ Linger=yes
 wheel:x:10:jeison_vasquez
 
 == Actualizaciones de seguridad pendientes
-50 pendientes
+0 pendientes
 # código de salida: 0
