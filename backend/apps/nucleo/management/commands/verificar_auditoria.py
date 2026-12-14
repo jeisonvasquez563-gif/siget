@@ -7,6 +7,13 @@ Dos cosas distintas:
 
 Las personas de la prueba viven en una transacción que se revierte; la consola lee por otra conexión, así que ve los
 datos ya guardados (los de la demostración), no los de la prueba. Las decisiones del PDP se capturan en memoria.
+
+Controles que verifica:
+- CONTROL: AUDITORÍA INALTERABLE -- el rol de auditoría lee el registro pero la base le niega insertar, alterar o borrar.
+- CONTROL: SEGURIDAD POR FILAS (RLS) -- esa conexión no es superusuario ni BYPASSRLS y no ve datos de trámites ni secretos.
+- CONTROL: AUTORIZACIÓN (PDP) y CONTROL: SEGUNDO FACTOR -- solo el auditor de nivel 3 con segundo factor reciente accede.
+- CONTROL: VALIDACIÓN DE ENTRADAS -- los filtros inválidos o con intento de inyección se rechazan con 400.
+- CONTROL: SECRETOS -- ninguna respuesta de la consola contiene hashes ni secretos.
 """
 from datetime import timedelta
 from unittest import mock
@@ -29,10 +36,13 @@ DECISIONES = []
 
 
 class _Revertir(Exception):
+    """Señal interna para salir de `transaction.atomic()` y que Django revierta todo."""
+
     pass
 
 
 def _capturar(actor_id, accion, recurso, decision):
+    """Sustituye al registro de decisiones del PDP (de solo inserción): las guarda en memoria para comprobarlas."""
     DECISIONES.append((actor_id, accion.value, decision.permitido, decision.politica))
 
 
@@ -40,11 +50,13 @@ class Command(BaseCommand):
     help = "Prueba de integración de la consola de auditoría contra la base real (se revierte al final)."
 
     def _paso(self, nombre, ok, detalle=""):
+        """Registra y muestra el resultado de una comprobación (PASA o FALLA)."""
         self.resultados.append(ok)
         marca = self.style.SUCCESS("PASA ") if ok else self.style.ERROR("FALLA")
         self.stdout.write(f"{marca} {nombre}{(' - ' + str(detalle)) if detalle else ''}")
 
     def _http(self, ruta, token=None):
+        """GET a la API real por HTTPS, con token opcional; limpia la caché y el marcado de reversión que deja DRF al rechazar."""
         cabeceras = dict(HOST)
         if token:
             cabeceras["HTTP_AUTHORIZATION"] = f"Bearer {token}"
@@ -54,16 +66,19 @@ class Command(BaseCommand):
         return r
 
     def _persona(self, nombre, rol_plataforma="ninguno", nivel=1, mfa_hace_min=1):
+        """Crea una persona de prueba sin contraseña utilizable y con el segundo factor verificado hace `mfa_hace_min` minutos."""
         return Usuario.objects.create(username=f"int_a_{nombre}", password_hash=contrasenas.inutilizable(), rol_plataforma=rol_plataforma, mfa_activo=True,
                                       nivel_aseguramiento=nivel, mfa_verificado_en=timezone.now() - timedelta(minutes=mfa_hace_min))
 
     def _token(self, usuario):
+        """Abre una sesión y emite un token de acceso de 10 minutos para la persona de prueba."""
         from django.conf import settings
         ahora = timezone.now()
         s = Sesion.objects.create(usuario=usuario, refresh_hash=tokens.hash_refresh(tokens.nuevo_refresh()), expira_en=ahora + timedelta(hours=1))
         return tokens.emitir_access(settings.SIGET_JWT_KEY, usuario.pk, s.pk, tokens.SCOPE_COMPLETO, ahora, 600, settings.SIGET_EMISOR)
 
     def handle(self, *args, **opciones):
+        """Corre la prueba de la conexión de auditoría y la de la API; la segunda dentro de una transacción que se revierte."""
         self.resultados = []
         self.cliente = APIClient()
         self._conexion_de_auditoria()
@@ -74,6 +89,7 @@ class Command(BaseCommand):
                 raise _Revertir()
         except _Revertir:
             pass
+        # Comprobación final: la reversión no dejó rastro de las personas de la prueba.
         residuo = Usuario.objects.filter(username__startswith="int_a_").count()
         self._paso("la transacción se revirtió: no quedó ninguna persona de la prueba", residuo == 0, f"{residuo} filas")
         total, fallas = len(self.resultados), self.resultados.count(False)
@@ -97,6 +113,7 @@ class Command(BaseCommand):
             return any(t in str(error) for t in ("permission denied", "permiso denegado", "row-level security", "must be owner", "debe ser due"))
 
     def _conexion_de_auditoria(self):
+        """CONTROL: AUDITORÍA INALTERABLE y CONTROL: SEGURIDAD POR FILAS (RLS) -- lo que la base permite y niega al rol de auditoría."""
         conexion = connections["auditoria"]
         with conexion.cursor() as c:
             c.execute("select current_user, (select rolsuper or rolbypassrls from pg_roles where rolname = current_user)")
@@ -112,6 +129,7 @@ class Command(BaseCommand):
             persona = c.fetchone()
         self._paso("puede leer el registro: decisiones, eventos de trámites y de seguridad", n_dec > 0 and n_ev > 0 and n_seg > 0, f"{n_dec} / {n_ev} / {n_seg}")
         self._paso("y el nombre de quien actuó (solo id y usuario)", persona is not None)
+        # CONTROL: AUDITORÍA INALTERABLE -- cada sentencia debe ser rechazada por la base: nada de esto depende del código del backend.
         rechazos = {
             "insertar decisiones": "insert into siget.decision_pdp (accion, permitido) values ('x', true)",
             "alterar decisiones": "update siget.decision_pdp set permitido = true",
@@ -131,6 +149,7 @@ class Command(BaseCommand):
     # ------------------------------------------------------------------ la API
 
     def _api(self):
+        """CONTROL: AUTORIZACIÓN (PDP) -- quién puede (y quién no) usar la consola de auditoría por HTTP."""
         mop = Institucion.objects.get(nombre="MOP")
         auditor = self._persona("auditor", "auditor", nivel=3)
         auditor_bajo = self._persona("auditor_bajo", "auditor", nivel=2)
@@ -141,17 +160,21 @@ class Command(BaseCommand):
         ciudadana = self._persona("ciudadana")
         tok = {u.username: self._token(u) for u in (auditor, auditor_bajo, auditor_viejo, operador, func, ciudadana)}
 
+        # --- CONTROL: AUTENTICACIÓN -- sin token, ninguna ruta de auditoría responde datos
         for ruta in ("/auditoria/resumen/", "/auditoria/decisiones/", "/auditoria/seguridad/", "/auditoria/tramites/"):
             self._paso(f"{ruta} sin token responde 401", self._http(ruta).status_code == 401)
+        # --- CONTROL: AUTORIZACIÓN (PDP) -- ciudadanía, funcionariado, seguridad y auditor de nivel 2 reciben 403
         sin_acceso = (("la ciudadana", ciudadana), ("el funcionario", func), ("un operador de seguridad", operador),
                       ("un auditor con nivel de aseguramiento 2", auditor_bajo))
         for quien, persona in sin_acceso:
             r = self._http("/auditoria/decisiones/", tok[persona.username])
             self._paso(f"{quien} no accede a la auditoría (403)", r.status_code == 403, r.status_code)
+        # --- CONTROL: SEGUNDO FACTOR -- un factor verificado hace 40 minutos ya no basta para esta consola
         r = self._http("/auditoria/resumen/", tok[auditor_viejo.username])
         self._paso("un auditor con el segundo factor vencido recibe 403 y se le sugiere reautenticar",
                    r.status_code == 403 and r.json().get("reautenticacion_sugerida") is True, r.json())
 
+        # --- CONTROL: AUDITORÍA INALTERABLE -- el acceso legítimo funciona y la propia consulta del auditor se audita
         DECISIONES.clear()
         r = self._http("/auditoria/resumen/", tok[auditor.username])
         resumen = r.json() if r.status_code == 200 else {}
@@ -161,6 +184,7 @@ class Command(BaseCommand):
         self._paso("quién audita al auditor: su consulta quedó registrada como una decisión permitida",
                    (auditor.pk, "consultar_decisiones", True, "auditor_consulta") in DECISIONES, DECISIONES)
 
+        # --- Listados, paginación y filtros de la consola
         r = self._http("/auditoria/decisiones/?limite=5", tok[auditor.username])
         cuerpo = r.json() if r.status_code == 200 else {}
         self._paso("lista las decisiones paginadas, de la más reciente a la más antigua",
@@ -181,6 +205,7 @@ class Command(BaseCommand):
         filas = r.json()["resultados"] if r.status_code == 200 else []
         self._paso("lista los eventos de los trámites, con quién actuó", r.status_code == 200 and filas and all(e["actor"] for e in filas), len(filas))
 
+        # --- CONTROL: VALIDACIÓN DE ENTRADAS -- filtros hostiles (inyección, negativos, fuera de rango) se rechazan con 400
         for filtro in ("resultado=todas", "politica=a;drop", "actor=-1", "actor=abc", "limite=0", "limite=101", "desplazamiento=-1"):
             r = self._http(f"/auditoria/decisiones/?{filtro}", tok[auditor.username])
             if r.status_code != 400:
@@ -189,6 +214,7 @@ class Command(BaseCommand):
         else:
             self._paso("los filtros inválidos (valores raros, inyección, límites) se rechazan con 400", True)
 
+        # --- CONTROL: SECRETOS -- la consola no filtra hashes de contraseña, secretos TOTP ni tokens de refresco
         todo = " ".join(self._http(ruta, tok[auditor.username]).content.decode() for ruta in
                         ("/auditoria/resumen/", "/auditoria/decisiones/?limite=100", "/auditoria/seguridad/?limite=100", "/auditoria/tramites/?limite=100")).lower()
         self._paso("ninguna respuesta contiene hashes ni secretos", "argon2" not in todo and "mfa_secreto" not in todo and "password_hash" not in todo and "refresh_hash" not in todo)

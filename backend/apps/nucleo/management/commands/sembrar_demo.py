@@ -6,6 +6,13 @@
 - Es idempotente: una persona que ya existe no se toca (ni su contraseña ni su secreto) y no se le siembran trámites.
 - Imprime una línea por persona nueva: usuario|descripcion|contrasena|secreto_totp. Esa salida es lo único que contiene
   las credenciales: no se guarda en ningún archivo del repositorio. Las cuentas son SOLO para el laboratorio.
+
+Controles que implementa:
+- CONTROL: SECRETOS -- contraseñas y secretos TOTP generados en el momento e impresos una sola vez; no existen en el repositorio.
+- CONTROL: AUTENTICACIÓN y CONTROL: SEGUNDO FACTOR -- hash Argon2, política de contraseñas y TOTP cifrado con la clave de la plataforma.
+- CONTROL: AUTORIZACIÓN (PDP) y CONTROL: SEGURIDAD POR FILAS (RLS) -- los trámites se crean por la API real, no por SQL directo,
+  de modo que ningún dato de ejemplo se salta las reglas que la demostración quiere mostrar.
+- CONTROL: AUDITORÍA INALTERABLE -- esos mismos pasos dejan sus eventos de auditoría reales.
 """
 import secrets
 from datetime import timedelta
@@ -56,6 +63,7 @@ class Command(BaseCommand):
         parser.add_argument("--ensayo", action="store_true", help="Hace todo dentro de una transacción que se revierte (no deja nada).")
 
     def handle(self, *args, **opciones):
+        """Siembra en firme o, con `--ensayo`, dentro de una transacción que siempre se revierte."""
         self.ensayo = opciones["ensayo"]
         if not self.ensayo:
             return self._sembrar()
@@ -63,6 +71,7 @@ class Command(BaseCommand):
         class _Revertir(Exception):
             pass
 
+        # En el ensayo se imprimen las líneas de credenciales de personas que luego no existirán: solo sirven para ver el formato.
         try:  # las decisiones del PDP son de solo inserción: en el ensayo no se escriben
             with transaction.atomic(), mock.patch.object(permisos, "_registrar_decision", lambda *a, **k: None):
                 self._sembrar()
@@ -71,14 +80,17 @@ class Command(BaseCommand):
             self.stdout.write("# ENSAYO: todo se revirtió, no quedó ningún dato")
 
     def _sembrar(self):
+        """Crea las personas que faltan (idempotente) y, si son todas nuevas, sus trámites de ejemplo."""
         ahora = timezone.now()
         instituciones = {i.nombre: i for i in Institucion.objects.all()}
         # La primera coordinadora quien asigna (nadie se asigna a sí mismo: lo impone la base): una cuenta técnica sin acceso
+        # CONTROL: AUTENTICACIÓN -- la cuenta técnica nace suspendida y con una contraseña aleatoria que nadie conoce: no puede iniciar sesión.
         asignador, _ = Usuario.objects.get_or_create(username="siembra.tecnica", defaults={"password_hash": contrasenas.hashear(secrets.token_urlsafe(24)), "estado_cuenta": "suspendida"})
         nuevas = {}
         for usuario, descripcion, plataforma, membresias, nivel in PERSONAS:
             if Usuario.objects.filter(username=usuario).exists():
                 continue
+            # CONTROL: SECRETOS / SEGUNDO FACTOR -- solo se guarda el hash y el secreto cifrado; la línea impresa es lo único en claro.
             clave, secreto = credenciales_demo.contrasena_nueva(usuario), mfa.nuevo_secreto()
             u = Usuario.objects.create(username=usuario, password_hash=contrasenas.hashear(clave), rol_plataforma=plataforma,
                                        nivel_aseguramiento=nivel, mfa_activo=True, mfa_secreto=mfa.cifrar(settings.SIGET_MFA_KEY, secreto),
@@ -92,6 +104,8 @@ class Command(BaseCommand):
     # ------------------------------------------------------------------ trámites de ejemplo, por la API
 
     def _http(self, metodo, ruta, usuario, datos=None):
+        """Hace una petición a la API real como `usuario`, con una sesión y un token de acceso de vida corta (5 minutos)."""
+        # CONTROL: AUTORIZACIÓN (PDP) -- la petición pasa por el middleware, el PDP y la RLS como la de cualquier cliente.
         ahora = timezone.now()
         sesion = Sesion.objects.create(usuario=usuario, refresh_hash=tokens.hash_refresh(tokens.nuevo_refresh()), expira_en=ahora + timedelta(minutes=10))
         token = tokens.emitir_access(settings.SIGET_JWT_KEY, usuario.pk, sesion.pk, tokens.SCOPE_COMPLETO, ahora, 300, settings.SIGET_EMISOR)
@@ -105,6 +119,7 @@ class Command(BaseCommand):
         return r
 
     def _crear(self, usuario, institucion):
+        """Crea un trámite por la API con datos de ejemplo válidos para el formulario del tipo y devuelve su id."""
         tipo = TipoTramite.objects.filter(institucion__nombre=institucion, activo=True, audiencia="ciudadania").order_by("id").first()  # no los «Trámite de demostración» (inactivos desde la 023)
         r = self._http("post", "/tramites/", usuario, {"tipo_tramite": tipo.pk, "datos": datos_de_ejemplo(tipo.formulario)})
         if not (r.status_code == 201):
@@ -112,16 +127,19 @@ class Command(BaseCommand):
         return r.json()["id"]
 
     def _estado(self, usuario, tramite, estado, motivo=None):
+        """Cambia el estado de un trámite por la API; falla si el PDP o la máquina de estados lo rechazan."""
         r = self._http("post", f"/tramites/{tramite}/estado/", usuario, {"estado": estado, **({"motivo": motivo} if motivo else {})})
         if not (r.status_code == 200):
             raise CommandError(f"respuesta inesperada de la API: {usuario, tramite, estado, r.status_code, r.content[:200]}")
 
     def _asignar(self, usuario, tramite, destino):
+        """Reasigna un trámite a otro funcionario por la API (lo hace quien supervisa)."""
         r = self._http("post", f"/tramites/{tramite}/reasignar/", usuario, {"funcionario_id": destino.pk})
         if not (r.status_code == 200):
             raise CommandError(f"respuesta inesperada de la API: {usuario, tramite, r.status_code, r.content[:200]}")
 
     def _tramites(self, n, instituciones):
+        """Siembra cinco trámites en distintos estados (aprobado, pendiente, en subsanación) para recorrer la demostración."""
         if not {"ana.ciudadana", "beto.ciudadano", "fabio.mop", "flor.mop", "saul.mop", "felix.minsa"} <= set(n):
             return  # solo se siembran trámites junto con las personas que los protagonizan
         ana, beto, fabio, flor, saul, felix = (n[k] for k in ("ana.ciudadana", "beto.ciudadano", "fabio.mop", "flor.mop", "saul.mop", "felix.minsa"))

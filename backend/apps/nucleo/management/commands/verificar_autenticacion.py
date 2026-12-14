@@ -3,6 +3,16 @@
 Usa el cliente de pruebas de DRF (las peticiones pasan por nginx-less pero por todo el resto: middleware,
 autenticación, permisos, límites de tasa, servicios y base de datos). El reloj se controla para probar
 vencimientos, bloqueos y la ventana del segundo factor. No deja ningún dato.
+
+Controles que verifica:
+- CONTROL: AUTENTICACIÓN -- contraseñas fuertes, hash Argon2, login sin enumeración de usuarios, sesiones con rotación del
+  refresco y detección de reuso, vencimiento por inactividad y duración máxima, cuenta suspendida y cambio de contraseña.
+- CONTROL DE INTENTOS FALLIDOS -- bloqueo progresivo de la cuenta (5, 15 y 60 minutos) y límite de tasa por IP.
+- CONTROL: SEGUNDO FACTOR -- TOTP obligatorio, anti-repetición del código y ventana de «segundo factor reciente».
+- CONTROL: CIFRADO -- la cédula solo se guarda cifrada y como huella; el refresco viaja en una cookie HttpOnly/Secure/SameSite.
+- CONTROL: AUDITORÍA INALTERABLE -- los eventos de seguridad quedan registrados y no se modifican.
+- CONTROL: VALIDACIÓN DE ENTRADAS -- datos débiles, duplicados, mal tipados o de menores de edad se rechazan sin dejar cuentas a medias.
+- CONTROL: SEGURIDAD POR FILAS (RLS) y CONTROL: AUTORIZACIÓN (PDP) -- derechos sobre los datos personales (Ley 81) y permisos de la base.
 """
 # Las contraseñas marcadas con «nosec B105» son inválidas a propósito: se envían para comprobar que la API las
 # rechaza (pruebas negativas). Bandit las señala como contraseñas escritas en el código; es un falso positivo revisado.
@@ -37,6 +47,8 @@ def personales(n, **cambios):
 
 
 class _Revertir(Exception):
+    """Señal interna para salir de `transaction.atomic()` y que Django revierta todo."""
+
     pass
 
 
@@ -44,6 +56,7 @@ class Command(BaseCommand):
     help = "Prueba de integración de la autenticación contra la base real (se revierte al final)."
 
     def _paso(self, nombre, ok, detalle=""):
+        """Registra y muestra el resultado de una comprobación (PASA o FALLA)."""
         self.resultados.append(ok)
         marca = self.style.SUCCESS("PASA ") if ok else self.style.ERROR("FALLA")
         self.stdout.write(f"{marca} {nombre}{(' - ' + str(detalle)) if detalle else ''}")
@@ -68,10 +81,12 @@ class Command(BaseCommand):
         transaction.set_rollback(False)
 
     def _cookie_refresco(self):
+        """Valor actual de la cookie de refresco del cliente de pruebas (None si no hay)."""
         morsel = self.cliente.cookies.get("siget_refresh")
         return morsel.value if morsel else None
 
     def handle(self, *args, **opciones):
+        """Ejecuta el recorrido completo dentro de una transacción que se revierte y falla si algún paso falla."""
         self.resultados = []
         self.cliente = APIClient()
         try:
@@ -86,9 +101,12 @@ class Command(BaseCommand):
             raise CommandError(f"{fallas} paso(s) fallaron")
 
     def _recorrer(self):
+        """Registro, login, segundo factor, sesiones, bloqueos, puertas por perfil, suspensión, límite de tasa y auditoría."""
         ahora = timezone.now()
 
         # ---------------------------------------------------------------- registro
+        # CONTROL: VALIDACIÓN DE ENTRADAS -- contraseñas débiles o comunes, duplicados (sin revelar cuál dato chocó), menores de edad y datos faltantes;
+        # CONTROL: CIFRADO -- la contraseña queda con hash Argon2 y la cédula solo cifrada y como huella, nunca en claro.
         r = self._http("post", "/auth/registro/", {"username": "int_ana", "password": "corta"})  # nosec B105
         self._paso("rechaza una contraseña débil", r.status_code == 400, r.status_code)
         r = self._http("post", "/auth/registro/", {"username": "int_ana", "password": "passwordpassword"})  # nosec B105
@@ -120,6 +138,7 @@ class Command(BaseCommand):
         self._paso("la contraseña quedó con hash Argon2 (nunca en claro)", ana.password_hash.startswith("argon2$") and CLAVE_BUENA not in ana.password_hash)
 
         # ---------------------------------------------------------------- login sin enumerar usuarios
+        # CONTROL: AUTENTICACIÓN -- misma respuesta para usuario inexistente y contraseña errónea: mitiga la enumeración de cuentas.
         mala = self._http("post", "/auth/login/", {"username": "int_ana", "password": "incorrecta-incorrecta"})  # nosec B105
         inexistente = self._http("post", "/auth/login/", {"username": "no_existe_nadie", "password": "incorrecta-incorrecta"})  # nosec B105
         self._paso("usuario inexistente y contraseña mala dan la MISMA respuesta (no se enumera)",
@@ -130,6 +149,8 @@ class Command(BaseCommand):
         self._paso("tipos de datos inesperados no provocan un error 500", r.status_code == 401, r.status_code)
 
         # ---------------------------------------------------------------- login y enrolamiento del segundo factor
+        # CONTROL: SEGUNDO FACTOR -- hasta activar el TOTP la sesión es de alcance limitado; el refresco va en cookie HttpOnly, Secure y SameSite=Strict
+        # (mitiga el robo del refresco por scripts y su envío desde otros sitios).
         r = self._http("post", "/auth/login/", {"username": "int_ana", "password": CLAVE_BUENA})
         cuerpo = r.json()
         self._paso("login correcto: acceso limitado hasta activar el segundo factor",
@@ -161,6 +182,7 @@ class Command(BaseCommand):
         self._paso("queda activo y con la verificación reciente registrada", ana.mfa_activo and ana.mfa_verificado_en is not None)
 
         # ---------------------------------------------------------------- login con segundo factor
+        # CONTROL: SEGUNDO FACTOR -- con el TOTP activo la contraseña sola no basta, y un código ya usado no se acepta de nuevo (mitiga la repetición).
         r = self._http("post", "/auth/login/", {"username": "int_ana", "password": CLAVE_BUENA})
         self._paso("con el segundo factor activo, la contraseña sola ya no basta", r.status_code == 401 and r.json()["codigo"] == "mfa_requerido")
         r = self._http("post", "/auth/login/", {"username": "int_ana", "password": CLAVE_BUENA, "codigo": totp.at(ahora.timestamp())})
@@ -171,6 +193,7 @@ class Command(BaseCommand):
         refresh_viejo = self._cookie_refresco()
 
         # ---------------------------------------------------------------- segundo factor reciente (reautenticación escalonada)
+        # CONTROL: SEGUNDO FACTOR -- las acciones sensibles exigen un segundo factor verificado hace poco; el reloj se simula para cruzar la ventana.
         con_reloj = mock.patch("django.utils.timezone.now", return_value=ahora + timedelta(seconds=65))
         with con_reloj:
             r = self._http("post", "/auth/mfa/verificar/", {"codigo": totp.at(ahora.timestamp() + 65)}, token=acceso2)
@@ -178,6 +201,7 @@ class Command(BaseCommand):
         self._paso("la reautenticación renueva la vigencia del segundo factor", r.status_code == 200 and ana.mfa_verificado_en >= ahora + timedelta(seconds=60))
 
         # ---------------------------------------------------------------- refresco con rotación y detección de reuso
+        # CONTROL: AUTENTICACIÓN -- cada refresco entrega uno nuevo e invalida el anterior; presentar uno ya usado indica robo y revoca todas las sesiones de la persona.
         r = self._http("post", "/auth/refresh/")
         self._paso("el refresco exige la cabecera de verificación (anti-CSRF)", r.status_code == 403)
         r = self._http("post", "/auth/refresh/", HTTP_X_SIGET_CSRF="1")
@@ -193,6 +217,7 @@ class Command(BaseCommand):
         self._paso("el reuso quedó registrado como evento de seguridad", "refresh_reuso" in eventos)
 
         # ---------------------------------------------------------------- cierre de sesión y vencimiento
+        # CONTROL: AUTENTICACIÓN -- tras cerrar sesión o vencer el token, el acceso deja de servir de inmediato.
         # Emisión y validación con el MISMO reloj controlado
         with mock.patch("django.utils.timezone.now", return_value=ahora + timedelta(seconds=200)):
             r = self._http("post", "/auth/login/", {"username": "int_ana", "password": CLAVE_BUENA, "codigo": totp.at(ahora.timestamp() + 200)})
@@ -211,6 +236,7 @@ class Command(BaseCommand):
         self._paso("el token de acceso vence a los 10 minutos", vencido == 401, vencido)
 
         # ---------------------------------------------------------------- inactividad y duración máxima de la sesión
+        # CONTROL: AUTENTICACIÓN -- una sesión abandonada caduca por inactividad y ninguna dura más del máximo, aunque se la renueve sin pausa.
         inicio = ahora + timedelta(seconds=400)
         with mock.patch("django.utils.timezone.now", return_value=inicio):
             r = self._http("post", "/auth/login/", {"username": "int_ana", "password": CLAVE_BUENA, "codigo": totp.at(inicio.timestamp())})
@@ -230,6 +256,7 @@ class Command(BaseCommand):
         self._paso("el cierre por inactividad queda registrado como evento de seguridad", "sesion_cerrada_por_inactividad" in eventos)
 
         # ---------------------------------------------------------------- bloqueo por intentos
+        # CONTROL DE INTENTOS FALLIDOS: tres fallos seguidos bloquean la cuenta y el bloqueo se ve igual que una contraseña mala (no ayuda al atacante).
         self._http("post", "/auth/registro/", {"username": "int_beto", "password": CLAVE_BUENA, **personales(2)})
         for _ in range(3):
             self._http("post", "/auth/login/", {"username": "int_beto", "password": "mala-mala-mala-1"})  # nosec B105
@@ -243,6 +270,7 @@ class Command(BaseCommand):
         self._paso("al entrar se reinicia el contador de intentos", beto.intentos_fallidos == 0 and beto.bloqueado_hasta is None)
 
         # ---------------------------------------------------------------- bloqueo progresivo: 5 -> 15 -> 60 minutos
+        # CONTROL DE INTENTOS FALLIDOS: cada bloqueo reincidente dura más (5, 15 y 60 minutos), lo que encarece la fuerza bruta lenta.
         self._http("post", "/auth/registro/", {"username": "int_dani", "password": CLAVE_BUENA, **personales(4)})
         dani = Usuario.objects.get(username="int_dani")
         mala_dani = {"username": "int_dani", "password": "mala-mala-mala-1"}  # nosec B105
@@ -275,6 +303,7 @@ class Command(BaseCommand):
         self._paso("un inicio de sesión exitoso reinicia la escalera: el siguiente bloqueo vuelve a durar 5 minutos", tres_fallos(t5) == t5 + timedelta(minutes=5))
 
         # ---------------------------------------------------------------- las tres puertas: ciudadanía, personal por institución y plataforma
+        # CONTROL: AUTORIZACIÓN (PDP) -- cada perfil entra solo por su puerta (canal); equivocarse de puerta no abre sesión y queda registrado.
         inst_a, inst_b = list(Institucion.objects.order_by("id")[:2])
         asignador = Usuario.objects.create(username="int_asig", password_hash=contrasenas.hashear(CLAVE_BUENA), estado_cuenta="suspendida")
         for nombre, rol in (("int_pc", "ninguno"), ("int_staff", "ninguno"), ("int_op", "operador_seguridad")):
@@ -316,6 +345,7 @@ class Command(BaseCommand):
         self._paso("y no se abrió ninguna sesión por esos intentos", Sesion.objects.filter(usuario__username="int_pc").count() == 1)
 
         # ---------------------------------------------------------------- cuenta suspendida
+        # CONTROL: AUTENTICACIÓN -- suspender una cuenta invalida su sesión de inmediato y le impide volver a entrar.
         self._http("post", "/auth/registro/", {"username": "int_carla", "password": CLAVE_BUENA, **personales(3)})
         r = self._http("post", "/auth/login/", {"username": "int_carla", "password": CLAVE_BUENA})
         token_carla = r.json()["access_token"]
@@ -325,6 +355,7 @@ class Command(BaseCommand):
         self._paso("y no puede volver a entrar", r.status_code == 401)
 
         # ---------------------------------------------------------------- límite de tasa
+        # CONTROL DE INTENTOS FALLIDOS: el límite de tasa por IP corta una ráfaga de logins (429) antes de llegar a la comprobación de contraseñas.
         self._limpiar()
         codigos = [self.cliente.post("/auth/login/", {"username": "nadie", "password": "x"}, format="json", secure=True, **HOST).status_code for _ in range(12)]  # nosec B105
         self._limpiar()
@@ -334,6 +365,8 @@ class Command(BaseCommand):
         self._cambio_de_contrasena()
 
         # ---------------------------------------------------------------- registro de seguridad inalterable y datos
+        # CONTROL: AUDITORÍA INALTERABLE -- los eventos de seguridad existen, no se pueden modificar y no contienen credenciales ni datos personales;
+        # CONTROL: SECRETOS -- el refresco solo está en la base como hash; todo corrió como app_role, sin superusuario.
         n = EventoSeguridad.objects.count()
         self._paso("los eventos de seguridad quedaron registrados", n >= 20, f"{n} eventos")
         evento = EventoSeguridad.objects.first()
@@ -381,6 +414,7 @@ class Command(BaseCommand):
 
     # ------------------------------------------------------------------ cambio de contraseña desde la sesión
     def _cambio_de_contrasena(self):
+        """CONTROL: AUTENTICACIÓN -- cambiar la contraseña exige la actual, política fuerte, segundo factor reciente y cierra las demás sesiones."""
         nueva = "otra-frase-larga-y-poco-comun-5528"
         mala = "mala-mala-mala-1"
         ruta = "/auth/contrasena/"
@@ -518,7 +552,9 @@ class Command(BaseCommand):
         return usuario, secreto, r
 
     def _derechos(self, ahora):
+        """CONTROL: SEGURIDAD POR FILAS (RLS) -- aviso de privacidad, acceso, corrección, portabilidad y solicitudes sobre los datos propios."""
         # ---------------------------------------------------------------- el aviso de privacidad y el registro
+        # CONTROL: VALIDACIÓN DE ENTRADAS -- el aviso (versión, finalidad y plazo) es público y su aceptación es obligatoria y queda constatada.
         r = self._http("get", "/auth/aviso-privacidad/")
         aviso = r.json() if r.status_code == 200 else {}
         self._paso("el aviso de privacidad se lee sin iniciar sesión y trae versión, finalidad de cada dato y el plazo de 10 días hábiles",
@@ -540,6 +576,7 @@ class Command(BaseCommand):
         token_luz, token_mario = self._entrar(luz), self._entrar(mario)
 
         # ---------------------------------------------------------------- ver los propios datos
+        # CONTROL: SEGURIDAD POR FILAS (RLS) -- cada persona lee solo su perfil; la cédula se muestra enmascarada y no hay credenciales en la respuesta.
         self._paso("«Mis datos» exige iniciar sesión (401)", self._http("get", "/auth/mis-datos/").status_code == 401)
         enrolamiento = self._entrar(luz, scope=tokens.SCOPE_ENROLAR_MFA)
         self._paso("un token de enrolamiento (sin segundo factor activado) no abre «Mis datos» (403)", self._http("get", "/auth/mis-datos/", token=enrolamiento).status_code == 403)
@@ -557,6 +594,8 @@ class Command(BaseCommand):
         self._paso("cada persona ve solo lo suyo", self._http("get", "/auth/mis-datos/", token=token_mario).json()["perfil"]["cedula"] == "*-***-*021")
 
         # ---------------------------------------------------------------- corregir correo, provincia y ciudad
+        # CONTROL: SEGUNDO FACTOR -- corregir datos exige un segundo factor reciente;
+        # CONTROL: VALIDACIÓN DE ENTRADAS -- solo se editan los campos permitidos y con los mismos validadores del registro.
         token_viejo = self._entrar(luz, minutos_mfa=60)
         r = self._http("patch", "/auth/mis-datos/", {"ciudad": "David"}, token=token_viejo)
         self._paso("corregir exige segundo factor reciente: se niega y se sugiere reautenticar", r.status_code == 403 and r.json().get("reautenticacion_sugerida") is True, r.status_code)
@@ -595,6 +634,7 @@ class Command(BaseCommand):
         self._paso("sin sesión no se corrige (401)", self._http("patch", "/auth/mis-datos/", {"ciudad": "David"}).status_code == 401)
 
         # ---------------------------------------------------------------- portabilidad: exportar
+        # CONTROL: SEGUNDO FACTOR -- la exportación incluye la cédula completa, por eso exige un segundo factor reciente.
         tipo = TipoTramite.objects.filter(audiencia__in=("ciudadania", "ambas")).order_by("id").first()
         r = self._http("post", "/tramites/", {"tipo_tramite": tipo.pk, "datos": datos_de_ejemplo(tipo.formulario)}, token=token_viejo)
         self._paso("(preparación) la persona inicia un trámite", r.status_code == 201, r.status_code)
@@ -616,6 +656,7 @@ class Command(BaseCommand):
                    and "8-900" not in str(list(EventoSeguridad.objects.filter(actor=luz, evento="datos_personales_exportados").values_list("detalle", flat=True))))
 
         # ---------------------------------------------------------------- solicitudes de rectificación, cancelación u oposición
+        # CONTROL: VALIDACIÓN DE ENTRADAS -- tipo, largo del detalle y campos que la persona no debe fijar (estado, usuario) se controlan.
         for malo, motivo in (({"tipo": "acceso", "detalle": "x" * 20}, "un tipo inexistente"), ({"tipo": "cancelacion", "detalle": "corto"}, "un detalle muy corto"),
                              ({"tipo": "cancelacion", "detalle": "x" * 1001}, "un detalle muy largo"), ({}, "un cuerpo vacío")):
             self._paso(f"una solicitud con {motivo} se rechaza (400)", self._http("post", "/auth/mis-datos/solicitudes/", malo, token=token_luz).status_code == 400)
@@ -641,6 +682,7 @@ class Command(BaseCommand):
                    and SolicitudDerecho.objects.filter(usuario=luz).count() == derechos.MAX_SOLICITUDES_ABIERTAS, r.status_code)
 
         # ---------------------------------------------------------------- la base protege las solicitudes y el perfil
+        # CONTROL: AUDITORÍA INALTERABLE y CONTROL: AUTORIZACIÓN (PDP) -- la base impone que las solicitudes y el perfil no se borren ni alteren a su gusto y que solo un operador distinto de quien pide las responda.
         operador = Usuario.objects.create(username="int_ident", password_hash=contrasenas.hashear(CLAVE_BUENA), rol_plataforma="operador_identidades", nivel_aseguramiento=2)
         abierta = SolicitudDerecho.objects.filter(usuario=luz).order_by("id").first()
 
