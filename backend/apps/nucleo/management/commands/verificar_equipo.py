@@ -3,6 +3,14 @@
 Los trámites se crean y se reasignan POR LA API (PDP, RLS y auditoría reales). También cubre la gestión del catálogo de la institución
 (migración 020) y los indicadores de la institución (migración 022), por la API y con sondeos directos a la base como app_role. Las decisiones del PDP se capturan en memoria (la tabla es
 inalterable y esto no debe dejar nada). No deja ningún dato.
+
+Controles que verifica:
+- CONTROL: AUTORIZACIÓN (PDP) -- solo la coordinación de SU institución gestiona el equipo y el catálogo; supervisión, ciudadanía,
+  operadores de plataforma y coordinaciones de otras instituciones reciben 403. Nadie se asigna, cambia ni quita a sí mismo.
+- CONTROL: SEGUNDO FACTOR -- cada acción de gestión exige un segundo factor reciente.
+- CONTROL: SEGURIDAD POR FILAS (RLS) -- cada coordinación ve el equipo, el catálogo y el historial de su institución y de ninguna otra.
+- CONTROL: VALIDACIÓN DE ENTRADAS -- roles inventados, tipos mal formados, formularios inválidos y versiones viejas se rechazan.
+- CONTROL: AUDITORÍA INALTERABLE -- las membresías se revocan (no se borran) y el historial del catálogo guarda quién, cuándo y qué cambió.
 """
 import json
 from datetime import timedelta
@@ -30,6 +38,8 @@ CLAVE = "una-frase-larga-y-poco-comun-8113"
 
 
 class _Revertir(Exception):
+    """Señal interna para salir de `transaction.atomic()` y que Django revierta todo."""
+
     pass
 
 
@@ -37,11 +47,13 @@ class Command(BaseCommand):
     help = "Prueba de integración de la gestión del equipo contra la base real (se revierte al final)."
 
     def _paso(self, nombre, ok, detalle=""):
+        """Registra y muestra el resultado de una comprobación (PASA o FALLA)."""
         self.resultados.append(bool(ok))
         marca = self.style.SUCCESS("PASA ") if ok else self.style.ERROR("FALLA")
         self.stdout.write(f"{marca} {nombre}{(' - ' + str(detalle)) if detalle else ''}")
 
     def handle(self, *args, **opciones):
+        """Ejecuta el recorrido en una transacción que se revierte, con las decisiones del PDP capturadas en memoria."""
         self.resultados, self.decisiones = [], []
         try:
             with transaction.atomic(), mock.patch.object(permisos, "_registrar_decision", lambda actor, accion, recurso, decision: self.decisiones.append((actor, accion.value, decision.permitido))):
@@ -56,10 +68,12 @@ class Command(BaseCommand):
 
     # ------------------------------------------------------------------ ayudas
     def _persona(self, username, rol_plataforma="ninguno"):
+        """Crea una persona de prueba con contraseña, nivel 2 y segundo factor activo y verificado."""
         return Usuario.objects.create(username=username, password_hash=contrasenas.hashear(CLAVE), rol_plataforma=rol_plataforma, nivel_aseguramiento=2,
                                       mfa_activo=True, mfa_secreto=mfa.cifrar(settings.SIGET_MFA_KEY, mfa.nuevo_secreto()), mfa_verificado_en=timezone.now())
 
     def _llamar(self, usuario, metodo, ruta, datos=None, factor_reciente=True):
+        """GET o POST a la API real como `usuario`; con `factor_reciente=False` su segundo factor figura verificado hace 3 horas."""
         ahora = timezone.now()
         sesion = Sesion.objects.create(usuario=usuario, refresh_hash=tokens.hash_refresh(tokens.nuevo_refresh()), expira_en=ahora + timedelta(minutes=10))
         token = tokens.emitir_access(settings.SIGET_JWT_KEY, usuario.pk, sesion.pk, tokens.SCOPE_COMPLETO, ahora, 300, settings.SIGET_EMISOR)
@@ -117,10 +131,12 @@ class Command(BaseCommand):
 
     @staticmethod
     def _roles(r, institucion, persona_id):
+        """Roles vigentes de una persona en una institución, según la respuesta de `/equipo/`."""
         return sorted(p["rol"] for e in r.json()["equipos"] if e["institucion"]["id"] == institucion for p in e["personal"] if p["usuario_id"] == persona_id)
 
     # ------------------------------------------------------------------ recorrido
     def _recorrer(self):
+        """Gestión del equipo: quién ve, quién gestiona, asignar, cambiar de rol, quitar, reasignar y lo que impone la base."""
         inst = Institucion.objects.get(nombre="MOP")
         otra = Institucion.objects.exclude(pk=inst.pk).order_by("id").first()
         tipo = TipoTramite.objects.filter(institucion=inst, activo=True, audiencia="ciudadania").order_by("id").first()  # el de demostración está inactivo desde la 023
@@ -132,6 +148,7 @@ class Command(BaseCommand):
         base = f"/equipo/{inst.pk}/miembros/"
 
         # ------------------------------------------------------------ qué ve cada quien
+        # CONTROL: SEGURIDAD POR FILAS (RLS) y CONTROL: AUTORIZACIÓN (PDP) -- la coordinación ve y puede gestionar; la supervisión ve el equipo pero no lo gestiona.
         r = self._llamar(coord, "get", "/equipo/")
         mop = next(e for e in r.json()["equipos"] if e["institucion"]["id"] == inst.pk)
         gestionables = {p["usuario"]: p["gestionable"] for p in mop["personal"]}
@@ -143,6 +160,8 @@ class Command(BaseCommand):
         self._paso("la supervisión ve el equipo pero NO lo puede gestionar", mop_sup["puede_gestionar"] is False and not any(p["gestionable"] for p in mop_sup["personal"]))
 
         # ------------------------------------------------------------ quién puede gestionar
+        # CONTROL: AUTORIZACIÓN (PDP) -- supervisión, otra coordinación, ciudadanía y plataforma reciben 403;
+        # CONTROL: SEGUNDO FACTOR -- sin segundo factor reciente se niega y se sugiere reautenticar.
         cuerpo = {"usuario": "eq_x", "rol": "funcionario"}
         self._paso("la supervisión no asigna personal (403)", self._llamar(sup, "post", base, cuerpo).status_code == 403)
         self._paso("la coordinación de OTRA institución tampoco (403)", self._llamar(coord_b, "post", base, cuerpo).status_code == 403)
@@ -153,6 +172,8 @@ class Command(BaseCommand):
         self._paso("nada de lo anterior dejó a nadie asignado", not Membresia.objects.filter(usuario=x).exists())
 
         # ------------------------------------------------------------ asignar
+        # CONTROL: AUTORIZACIÓN (PDP) -- nadie se asigna a sí mismo, las coordinaciones solo las asigna la plataforma con control dual, y no se asigna a cuentas
+        # de plataforma ni bloqueadas; CONTROL: VALIDACIÓN DE ENTRADAS -- rol inventado, persona inexistente o tipos inesperados se rechazan.
         r = self._llamar(coord, "post", base, cuerpo)
         self._paso("la coordinación asigna a alguien como funcionario", r.status_code == 201, r.status_code)
         fila = Membresia.objects.get(usuario=x, institucion=inst, rol="funcionario")
@@ -172,6 +193,7 @@ class Command(BaseCommand):
         self._paso("tipos de datos inesperados no rompen nada (400)", self._llamar(coord, "post", base, {"usuario": ["x"], "rol": 5}).status_code == 400)
 
         # ------------------------------------------------------------ cambiar de rol
+        # CONTROL: AUDITORÍA INALTERABLE -- el rol anterior no se borra: queda revocado con quién y cuándo; nadie cambia su propio rol.
         r = self._llamar(coord, "post", f"{base}{x.pk}/cambiar-rol/", {"rol": "supervisor"})
         self._paso("la coordinación cambia a alguien de funcionario a supervisor", r.status_code == 200, r.status_code)
         self._paso("ahora es supervisor y ya no funcionario", Membresia.objects.filter(usuario=x, institucion=inst).values_list("rol", flat=True)[0] == "supervisor"
@@ -186,6 +208,8 @@ class Command(BaseCommand):
         self._llamar(coord, "post", f"{base}{x.pk}/cambiar-rol/", {"rol": "funcionario"})
 
         # ------------------------------------------------------------ quitar, con trámites abiertos de por medio
+        # CONTROL: SEGURIDAD POR FILAS (RLS) -- no se quita a quien tiene trámites abiertos asignados; la coordinación no los ve, solo recibe cuántos son;
+        # la membresía queda revocada, no borrada, y el acceso se pierde de inmediato.
         r = self._llamar(ciud, "post", "/tramites/", {"tipo_tramite": tipo.pk, "datos": datos_de_ejemplo(tipo.formulario)})
         tramite = r.json()["id"]
         r = self._llamar(sup, "post", f"/tramites/{tramite}/reasignar/", {"funcionario_id": x.pk})
@@ -210,6 +234,7 @@ class Command(BaseCommand):
         self._paso("una coordinación no se puede quitar desde aquí (409)", self._llamar(coord, "post", f"{base}{coord_b.pk}/quitar/").status_code == 409)
 
         # ------------------------------------------------------------ volver a asignar
+        # Reactivar una membresía revocada reutiliza su fila (no la duplica) y limpia la revocación.
         total_filas = Membresia.todas.filter(usuario=x, institucion=inst).count()
         r = self._llamar(coord, "post", base, cuerpo)
         reactivada = Membresia.todas.get(usuario=x, institucion=inst, rol="funcionario")
@@ -217,6 +242,8 @@ class Command(BaseCommand):
                    and Membresia.todas.filter(usuario=x, institucion=inst).count() == total_filas)
 
         # ------------------------------------------------------------ lo que impone la base
+        # CONTROL: AUDITORÍA INALTERABLE y CONTROL: AUTORIZACIÓN (PDP) -- la base impide borrar membresías, revocar el acceso propio o dejar una revocación a medias,
+        # aunque la aplicación fallara; la función que cuenta trámites devuelve solo un entero.
         for nombre, sql in (("cambiar el rol de una membresía", "update siget.membresia set rol = 'supervisor' where usuario_id = %s"), ("borrar una membresía", "delete from siget.membresia where usuario_id = %s"),
                             ("cambiar a quién pertenece", "update siget.membresia set usuario_id = usuario_id + 1000000 where usuario_id = %s")):
             try:
@@ -245,6 +272,7 @@ class Command(BaseCommand):
         self._paso("la función que cuenta trámites devuelve solo un entero y solo la ejecuta la aplicación", tipo_devuelto == "integer" and ejecuta == {"app_role": True, "auditor_role": False, "pgadmin_lectura": False, "checkpoint_app": False}, ejecuta)
 
         # ------------------------------------------------------------ registro
+        # CONTROL: AUDITORÍA INALTERABLE -- los cambios quedan en eventos de seguridad y las negaciones, en las decisiones del PDP.
         hechos = set(EventoSeguridad.objects.filter(actor=coord).values_list("evento", flat=True))
         self._paso("todo quedó en los eventos de seguridad", {"equipo_miembro_agregado", "equipo_rol_cambiado", "equipo_miembro_quitado"} <= hechos, hechos)
         negadas = [d for d in self.decisiones if d[2] is False and d[1] == "gestionar_usuarios_institucion"]
@@ -258,7 +286,9 @@ class Command(BaseCommand):
         self._indicadores(inst, otra, coord, coord_b, sup, f1, ciud, op, asignador)
 
     # ------------------------------------------------------------------ catálogo de la institución (migración 020)
+    # CONTROL: AUTORIZACIÓN (PDP) -- el catálogo de cada institución solo lo gestiona su coordinación.
     def _catalogo(self, inst, otra, coord, coord_b, sup, f1, ciud, op, asignador):
+        """Gestión del catálogo de trámites de la institución (migración 020): listar, crear, editar con versión, desactivar e historial."""
         base, cambios = f"/catalogo/institucion/{inst.pk}/tipos/", f"/catalogo/institucion/{inst.pk}/cambios/"
         formulario = [{"id": "asunto", "etiqueta": "Asunto", "tipo": "texto", "obligatorio": True, "max": 100},
                       {"id": "motivo", "etiqueta": "Motivo", "tipo": "seleccion", "obligatorio": False, "opciones": ["Uno", "Dos"]}]
@@ -272,6 +302,7 @@ class Command(BaseCommand):
         tipo_otra = TipoTramite.objects.filter(institucion=otra).order_by("id").first()
 
         # ------------------------------------------------------------ listar
+        # CONTROL: SEGURIDAD POR FILAS (RLS) -- el listado trae solo los tipos de la institución propia; los demás roles y otras instituciones reciben 403.
         r = self._http(coord, "get", base)
         existentes = {t["id"] for t in r.json().get("tipos", [])}
         self._paso("la coordinación lista el catálogo de SU institución (200)", r.status_code == 200 and r.json()["institucion"]["id"] == inst.pk, r.status_code)
@@ -292,6 +323,8 @@ class Command(BaseCommand):
         self._paso("nada de lo anterior creó un tipo", not TipoTramite.objects.filter(nombre=cuerpo["nombre"]).exists())
 
         # ------------------------------------------------------------ crear
+        # CONTROL: VALIDACIÓN DE ENTRADAS -- el formulario se valida antes de llegar a la base y el error dice el campo; los rechazos no dejan tipos;
+        # CONTROL: SEGUNDO FACTOR -- crear exige un segundo factor reciente.
         r = self._http(coord, "post", base, cuerpo)
         creado = r.json()
         self._paso("la coordinación crea un tipo (201), activo y de su institución",
@@ -324,6 +357,7 @@ class Command(BaseCommand):
         self._paso("ninguno de los rechazados dejó un tipo", TipoTramite.objects.count() == total)
 
         # ------------------------------------------------------------ editar
+        # CONTROL: AUTORIZACIÓN (PDP) -- un tipo de otra institución no existe para esta coordinación (404); la edición lleva versión (control de concurrencia) para no pisar cambios.
         ruta = f"{base}{tipo.pk}/"
         # Cada edición manda la versión que la persona veía (la vigente en la base): el control de concurrencia la exige
         con_version = lambda c: {**c, "version": TipoTramite.objects.get(pk=tipo.pk).version}  # noqa: E731
@@ -355,6 +389,7 @@ class Command(BaseCommand):
         self._paso("cada cambio real subió la versión en uno (el alta la dejó en 1)", version_inicial == 1 and tipo.version == 2, (version_inicial, tipo.version))
 
         # ------------------------------------------------------------ desactivar: no admite trámites nuevos, los existentes siguen
+        # Desactivar un tipo: la ciudadanía ya no inicia trámites nuevos (la API y la base lo impiden) y los existentes siguen su curso.
         r = self._http(ciud, "post", "/tramites/", {"tipo_tramite": tipo.pk, "datos": {"asunto": "Antes de desactivar"}})
         existente = r.json().get("id")
         self._paso("mientras está activo, la ciudadanía inicia un trámite de ese tipo (201)", r.status_code == 201, r.status_code)
@@ -376,6 +411,7 @@ class Command(BaseCommand):
         self._paso("reactivado, vuelve a admitir trámites nuevos (201)", r.status_code == 201, r.status_code)
 
         # ------------------------------------------------------------ historial
+        # CONTROL: AUDITORÍA INALTERABLE -- cada alta, cambio, desactivación y activación deja quién, cuándo y qué cambió; lo rechazado no deja registro.
         r = self._http(coord, "get", cambios)
         filas = [c for c in r.json().get("resultados", []) if c["tipo_tramite"]["id"] == tipo.pk]
         self._paso("el historial de la institución lo ve su coordinación (200)", r.status_code == 200 and r.json()["total"] >= 4, r.status_code)
@@ -400,6 +436,8 @@ class Command(BaseCommand):
                    r.status_code == 200 and all(c["tipo_tramite"]["id"] != tipo.pk for c in r.json()["resultados"]))
 
         # ------------------------------------------------------------ lo que impone la base (como app_role, saltándose la API)
+        # CONTROL: SEGURIDAD POR FILAS (RLS) y CONTROL: AUTORIZACIÓN (PDP) -- el catálogo y su historial se prueban también por SQL directo como app_role:
+        # permisos por columna e historial visible solo para la coordinación de la institución, aunque la API no estuviera de por medio.
         def historial_visto(persona):
             visto = []
             error = self._sondeo(persona, lambda: visto.append(CatalogoCambio.objects.filter(institucion=inst).count()))
@@ -445,7 +483,9 @@ class Command(BaseCommand):
         self._paso("app_role solo lee el historial y puede cambiar `activo` pero no `institucion_id`", permisos_app == (True, True), permisos_app)
 
     # ------------------------------------------------------------------ indicadores de la institución (migración 022)
+    # CONTROL: SEGURIDAD POR FILAS (RLS) -- los indicadores son agregados de la propia institución, sin datos de la ciudadanía.
     def _indicadores(self, inst, otra, coord, coord_b, sup, f1, ciud, op, asignador):
+        """Indicadores de la institución (migración 022): quién los ve, que coincidan con la bandeja y que no traigan datos de la ciudadanía."""
         ruta, ruta_otra = f"/equipo/{inst.pk}/indicadores/", f"/equipo/{otra.pk}/indicadores/"
         sup_rev = self._persona("ind_sup_rev")
         susp = self._persona("ind_sup_susp")
@@ -455,6 +495,7 @@ class Command(BaseCommand):
         Usuario.objects.filter(pk=susp.pk).update(estado_cuenta="suspendida")
 
         # ------------------------------------------------------------ quién puede verlos
+        # CONTROL: AUTORIZACIÓN (PDP) -- solo coordinación y supervisión de la institución ven los indicadores.
         r_sup = self._http(sup, "get", ruta)
         r_coord = self._http(coord, "get", ruta)
         self._paso("la supervisión pide los indicadores de su institución (200)", r_sup.status_code == 200 and r_sup.json().get("institucion") == inst.pk, r_sup.status_code)
@@ -471,6 +512,7 @@ class Command(BaseCommand):
         self._paso("sin segundo factor reciente igual se ven (son cifras de lectura, sin datos de personas)", r.status_code == 200, r.status_code)
 
         # ------------------------------------------------------------ las cifras coinciden con lo que la supervisión ve en su bandeja
+        # Coherencia: las cifras del tablero coinciden con la bandeja real de la supervisión.
         listado = self._http(sup, "get", "/tramites/?limite=100").json()
         filas = listado["resultados"]
         cuerpo = r_sup.json()
@@ -499,6 +541,7 @@ class Command(BaseCommand):
         self._paso("la respuesta no se guarda en caché", r_sup["Cache-Control"] == "no-store")
 
         # ------------------------------------------------------------ sin datos de la ciudadanía
+        # CONTROL: SEGURIDAD POR FILAS (RLS) -- ninguna cifra ni respuesta identifica a una persona de la ciudadanía.
         self._paso("la respuesta solo trae agregados: ni ids de trámites ni datos de quien los pidió",
                    set(cuerpo) == {"institucion", "generado_en", "por_estado", "abiertos", "vencidos", "escalados_abiertos", "sin_asignar",
                                    "resueltos_90_dias", "dias_promedio_resolucion", "por_funcionario"}
@@ -508,6 +551,8 @@ class Command(BaseCommand):
         self._paso("todo el que sale en la carga por funcionario es personal de la institución", {f["usuario"] for f in cuerpo["por_funcionario"]} <= nombres_del_personal)
 
         # ------------------------------------------------------------ lo que impone la base (como app_role, saltándose la API)
+        # CONTROL: AUTORIZACIÓN (PDP) -- la función de indicadores responde solo a supervisión y coordinación vigentes de la institución (42501 al resto)
+        # y solo la ejecuta app_role: ni el auditor ni los demás roles de la base.
         pedir = lambda i: self._sql("select siget.indicadores_institucion(%s)", [i])  # noqa: E731
         self._paso("la base responde a la supervisión y a la coordinación de la institución",
                    self._sondeo(sup, pedir(inst.pk)) is None and self._sondeo(coord, pedir(inst.pk)) is None)

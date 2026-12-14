@@ -30,13 +30,20 @@ def canal_de(rol_plataforma: str, membresias: Iterable) -> str:
 
 def permitido(canal: Optional[str], institucion_id, rol_plataforma: str, membresias: Iterable) -> bool:
     """¿Puede esta persona entrar por esta puerta? `canal=None` (clientes de la API) siempre entra como antes."""
+    # Compatibilidad: quien no manda `canal` (clientes de la API) entra como siempre; la puerta es una guía, no un permiso.
     if canal is None:
         return True
+    # CONTROL: VALIDACIÓN DE ENTRADAS: lista cerrada de puertas; un valor desconocido se rechaza, no se interpreta.
     if canal not in CANALES:
         return False
     membresias = list(membresias)
+    # La puerta se decide en el servidor a partir del rol y las membresías reales de la cuenta, nunca por lo que diga el
+    # formulario.
     if canal_de(rol_plataforma, membresias) != canal:
         return False
     if canal == INSTITUCION:
+        # CONTROL: VALIDACIÓN DE ENTRADAS: `bool` es subclase de `int` y `True == 1`; sin excluirlo, `institucion_id=true`
+        # entraría como la institución 1. Además la institución elegida debe estar entre las que la persona realmente integra
+        # como personal.
         return isinstance(institucion_id, int) and not isinstance(institucion_id, bool) and institucion_id in instituciones_del_personal(membresias)
     return True

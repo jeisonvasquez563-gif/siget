@@ -7,7 +7,10 @@ la persona ya ve en su listado (nombre del tipo e institución) y solo si la seg
 
 
 def notificacion_a_dict(notificacion, tramite):
-    """`tramite` es el trámite visible para la persona (con su tipo e institución) o None si la base no se lo muestra."""
+    """`tramite` es el trámite visible para la persona (con su tipo e institución) o None si la base no se lo muestra.
+
+    CONTROL: SEGURIDAD POR FILAS (RLS): el detalle del trámite sale solo si la base se lo dejó leer a esa persona; esta función no lo decide,
+    solo respeta el `None`. Así una notificación vieja no filtra datos de un trámite al que la persona ya no tiene acceso."""
     return {
         "id": notificacion.pk,
         "tipo": notificacion.tipo,

@@ -2,6 +2,10 @@
 
 Es solo la ayuda para armar el menú: la interfaz NUNCA decide qué se puede hacer. Cada petición vuelve a pasar por el
 PDP y por la base (RLS), así que un módulo mostrado de más no abre ningún acceso. Python puro, sin base de datos.
+
+CONTROL: AUTORIZACIÓN (PDP): este módulo NO es un control de acceso, y está dicho a propósito: ocultar una opción del menú no protege
+nada. La autorización real ocurre en `pdp.py` en cada petición. Aquí solo se refleja la separación de funciones para no mostrarle a
+cada persona opciones que de todos modos le serían denegadas.
 """
 DISPONIBLE, PROXIMAMENTE = "disponible", "proximamente"
 
@@ -28,6 +32,7 @@ CATALOGO = {
     "auditoria": ("Auditoría", "Consulta del registro inalterable de eventos y de decisiones de acceso, y de las alertas de seguridad.", DISPONIBLE),
 }
 
+# CONTROL: SEPARACIÓN DE FUNCIONES: cada rol de plataforma ve únicamente su consola (la misma partición que impone el PDP).
 _POR_ROL_PLATAFORMA = {
     "operador_infraestructura": ["consola_infraestructura"],
     "operador_identidades": ["consola_identidades"],
@@ -48,7 +53,9 @@ def _entrada(identificador):
 
 
 def modulos_para(rol_plataforma, roles_en_instituciones):
-    """`roles_en_instituciones`: los roles (texto) que la persona tiene en cualquier institución."""
+    """Lista de módulos del menú de una persona. `roles_en_instituciones`: los roles (texto) que la persona tiene en cualquier institución.
+
+    Un rol de plataforma devuelve solo su consola; el resto se arma con los roles de institución, sin sumar nada a lo que el PDP permite."""
     if rol_plataforma != "ninguno":
         # Un rol de plataforma excluye al resto (lo impone la base): sin trámites, solo su consola
         ids = _POR_ROL_PLATAFORMA.get(rol_plataforma, []) + ["prueba_acceso", *_TRANSPARENCIA, "ayuda"]

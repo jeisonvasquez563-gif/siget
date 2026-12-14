@@ -3,30 +3,42 @@
 La ley reconoce acceso, rectificación, cancelación, oposición y portabilidad, y exige responder en no más de 10 días hábiles y
 sin costo. En SIGET:
 - Acceso y portabilidad: la persona ve y descarga sus datos desde «Mis datos» (no hace falta pedirlo a nadie).
-- Rectificación: corrige sola su correo, provincia y ciudad; nombre, apellidos, cédula y fecha de nacimiento van por una solicitud.
+- Rectificación: corrige sola su correo, provincia y ciudad; nombre, apellidos, cédula y fecha de nacimiento van por una
+  solicitud.
 - Cancelación y oposición: solicitud que atiende el operador de identidades. NO se borra nada automáticamente: los trámites son
   expediente público con conservación obligatoria; la respuesta explica qué se puede borrar y qué no.
-La Administración no necesita autorización para los datos que usa en el ejercicio de sus funciones (art. 8), pero sí debe informar:
-de ahí el aviso de privacidad, que se muestra antes del registro y del que queda constancia (versión y hora) en el perfil.
-"""
+La Administración no necesita autorización para los datos que usa en el ejercicio de sus funciones (art. 8), pero sí debe
+informar: de ahí el aviso de privacidad, que se muestra antes del registro y del que queda constancia (versión y hora) en el
+perfil.
+
+Controles que implementa:
+- CONTROL: PRIVACIDAD: plazo legal de respuesta, aviso de privacidad versionado y finalidad declarada de cada dato.
+- CONTROL: VALIDACIÓN DE ENTRADAS: tipos de solicitud y estados de resolución son listas cerradas, con largos acotados."""
 from datetime import datetime
 
 from apps.tramites.serializacion import sumar_dias_habiles
 
+# CONTROL: PRIVACIDAD: plazo legal de respuesta a una solicitud de derechos (Ley 81).
 PLAZO_DIAS_HABILES = 10
+# Tope de solicitudes abiertas por persona: evita llenar la cola del operador de identidades.
 MAX_SOLICITUDES_ABIERTAS = 3
+# CONTROL: VALIDACIÓN DE ENTRADAS: largos acotados del texto libre. Ese texto puede contener datos personales, por eso nunca se
+# copia a la bitácora de seguridad.
 DETALLE_MIN, DETALLE_MAX = 10, 1000
 RESPUESTA_MIN, RESPUESTA_MAX = 10, 2000
 
+# CONTROL: VALIDACIÓN DE ENTRADAS: listas cerradas de tipos y de estados; cualquier otro valor se rechaza.
 TIPOS_SOLICITUD = ("rectificacion", "cancelacion", "oposicion")
 ESTADOS_SOLICITUD = ("recibida", "atendida", "rechazada")
 RESOLUCIONES = ("atendida", "rechazada")
 
+# CONTROL: PRIVACIDAD: sin leer y confirmar el aviso no se crea la cuenta.
 MENSAJE_ACEPTA_AVISO = "debes leer el aviso de privacidad y confirmarlo (acepta_aviso: true)"
 
 
 # --------------------------------------------------------------------------- plazo en días hábiles
 
+# CONTROL: PRIVACIDAD: el plazo legal se calcula en días hábiles de Panamá y se guarda al crear la solicitud.
 def vence_en(ahora: datetime, feriados=frozenset()) -> datetime:
     """Plazo de respuesta: 10 días hábiles de Panamá (lunes a viernes que no son feriado), a la misma hora."""
     return sumar_dias_habiles(ahora, PLAZO_DIAS_HABILES, feriados)
@@ -38,11 +50,13 @@ def _texto(valor):
     return valor.strip() if isinstance(valor, str) else ""
 
 
+# CONTROL: VALIDACIÓN DE ENTRADAS: valida la solicitud del titular de los datos.
 def validar_solicitud(datos):
     """Devuelve ((tipo, detalle), errores). El detalle no es un formulario de datos nuevos: describe qué quiere la persona."""
     datos = datos if isinstance(datos, dict) else {}
     errores = []
     tipo, detalle = datos.get("tipo"), _texto(datos.get("detalle"))
+    # Un tipo que no es texto se rechaza antes de compararlo con la lista cerrada.
     if not isinstance(tipo, str) or tipo not in TIPOS_SOLICITUD:
         errores.append("el tipo debe ser «rectificacion», «cancelacion» u «oposicion»")
     if not DETALLE_MIN <= len(detalle) <= DETALLE_MAX:
@@ -50,6 +64,7 @@ def validar_solicitud(datos):
     return ((tipo, detalle), []) if not errores else (None, errores)
 
 
+# CONTROL: VALIDACIÓN DE ENTRADAS: valida la respuesta del operador (estado de la lista cerrada y texto acotado).
 def validar_resolucion(datos):
     """Respuesta del operador: devuelve ((estado, respuesta), errores)."""
     datos = datos if isinstance(datos, dict) else {}
@@ -63,14 +78,18 @@ def validar_resolucion(datos):
 
 
 def esta_vencida(estado, vence, ahora) -> bool:
+    """Una solicitud solo puede vencer mientras sigue en `recibida`; las ya respondidas no cuentan como vencidas."""
     return estado == "recibida" and vence < ahora
 
 
 # --------------------------------------------------------------------------- aviso de privacidad
 
+# CONTROL: PRIVACIDAD: versión del aviso; se guarda en el perfil de quien se registra como constancia de qué texto leyó. Al
+# cambiar el aviso hay que subirla, para que se pueda saber quién leyó la versión anterior.
 AVISO_VERSION = "2026-11-17"
 AVISO_VIGENTE_DESDE = "2026-11-17"
 
+# CONTROL: PRIVACIDAD: principio de finalidad y minimización (Ley 81).
 # Para qué se pide cada dato (finalidad). Si un dato no tiene finalidad aquí, no se debe pedir.
 FINALIDAD_DE_LOS_DATOS = [
     {"dato": "Nombre y apellidos", "para_que": "Identificarte como la persona que presenta cada trámite ante las instituciones."},
@@ -108,6 +127,7 @@ _SECCIONES = [
 ]
 
 
+# CONTROL: PRIVACIDAD: el aviso es público y se lee antes de registrarse.
 def aviso_vigente() -> dict:
     """El aviso que se muestra antes del registro. `texto` es la misma información en una sola cadena (para leerla o archivarla)."""
     secciones = [{"titulo": titulo, "texto": texto} for titulo, texto in _SECCIONES]

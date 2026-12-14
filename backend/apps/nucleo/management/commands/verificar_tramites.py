@@ -4,6 +4,15 @@ Se mintean tokens directamente (la autenticación ya la cubre `verificar_autenti
 distintos roles. Atraviesa todo: autenticación, límites, contexto RLS, PDP, base de datos y auditoría.
 Las decisiones del PDP se capturan en memoria SOLO en esta prueba (escribirlas dejaría filas permanentes: la tabla
 es de solo inserción); en producción van por una conexión aparte que no se revierte.
+
+Controles que verifica:
+- CONTROL: SEGURIDAD POR FILAS (RLS) -- cada persona ve y modifica solo sus trámites o los de su institución; el resto «no existe» (404).
+- CONTROL: AUTORIZACIÓN (PDP) -- quién crea, cambia el estado, reasigna, desiste o adjunta; conflicto de interés; toda decisión, permitida
+  o negada, queda registrada con la política que la motivó.
+- CONTROL: SEGUNDO FACTOR -- el personal necesita un segundo factor reciente para cambiar el estado de un trámite.
+- CONTROL: VALIDACIÓN DE ENTRADAS -- formularios, motivos, fechas y tipos de archivo inválidos se rechazan (incluidos espacios invisibles).
+- CONTROL: CIFRADO -- los documentos adjuntos se guardan cifrados en disco, con huella SHA-256 y verificación de integridad al entregarlos.
+- CONTROL: AUDITORÍA INALTERABLE -- cada cambio deja su evento, escrito por la base en la misma transacción, que no se puede alterar.
 """
 import os
 import pathlib
@@ -34,6 +43,8 @@ HOST = {"HTTP_HOST": "localhost", "HTTP_X_REAL_IP": "198.51.100.9"}
 
 
 class _Revertir(Exception):
+    """Señal interna para salir de `transaction.atomic()` y que Django revierta todo."""
+
     pass
 
 
@@ -50,11 +61,13 @@ class Command(BaseCommand):
     help = "Prueba de integración de la API de trámites contra la base real (se revierte al final)."
 
     def _paso(self, nombre, ok, detalle=""):
+        """Registra y muestra el resultado de una comprobación (PASA o FALLA)."""
         self.resultados.append(ok)
         marca = self.style.SUCCESS("PASA ") if ok else self.style.ERROR("FALLA")
         self.stdout.write(f"{marca} {nombre}{(' - ' + str(detalle)) if detalle else ''}")
 
     def _http(self, metodo, ruta, token=None, datos=None):
+        """Petición a la API real por HTTPS con token opcional; limpia la caché y el marcado de reversión que deja DRF al rechazar."""
         cabeceras = dict(HOST)
         if token:
             cabeceras["HTTP_AUTHORIZATION"] = f"Bearer {token}"
@@ -69,17 +82,20 @@ class Command(BaseCommand):
         return r
 
     def _persona(self, nombre, rol_plataforma="ninguno", mfa_hace_min=1):
+        """Crea una persona de prueba sin contraseña utilizable y con el segundo factor verificado hace `mfa_hace_min` minutos."""
         ahora = timezone.now()
         return Usuario.objects.create(username=f"int_t_{nombre}", password_hash=contrasenas.inutilizable(), rol_plataforma=rol_plataforma, mfa_activo=True,
                                       mfa_verificado_en=ahora - timedelta(minutes=mfa_hace_min))
 
     def _token(self, usuario, scope=tokens.SCOPE_COMPLETO):
+        """Abre una sesión y emite un token de acceso de 10 minutos con el alcance pedido (completo o solo de enrolamiento)."""
         ahora = timezone.now()
         s = Sesion.objects.create(usuario=usuario, refresh_hash=tokens.hash_refresh(tokens.nuevo_refresh()), expira_en=ahora + timedelta(hours=1))
         from django.conf import settings
         return tokens.emitir_access(settings.SIGET_JWT_KEY, usuario.pk, s.pk, scope, ahora, 600, settings.SIGET_EMISOR)
 
     def handle(self, *args, **opciones):
+        """Ejecuta el recorrido en una transacción que se revierte, con las decisiones del PDP capturadas en memoria."""
         self.resultados = []
         self.cliente = APIClient()
         try:
@@ -96,6 +112,7 @@ class Command(BaseCommand):
             raise CommandError(f"{fallas} paso(s) fallaron")
 
     # ------------------------------------------------------------------ contenido del trámite (migración 017)
+    # CONTROL: VALIDACIÓN DE ENTRADAS y CONTROL: AUTORIZACIÓN (PDP) -- el contenido y el motivo de un trámite se validan en la API y otra vez en la base (triggers).
 
     def _bd(self, usuario, instituciones, accion, motivo=None):
         """Ejecuta `accion` (un UPDATE directo, sin pasar por la API) como `usuario`, con su contexto de seguridad por filas y el motivo
@@ -113,9 +130,11 @@ class Command(BaseCommand):
 
     @staticmethod
     def _dice(error, fragmento):
+        """True si la base falló y su mensaje contiene `fragmento` (el texto lo fijan los triggers de la migración)."""
         return error is not None and fragmento in str(error).lower()
 
     def _contenido(self, mop, tipo_mop, ana, beto, func_mop, super_mop, func_minsa, operador, coordinador, tok):
+        """Contenido del trámite (migración 017): datos del formulario, motivo de rechazo o subsanación y respuesta de la persona."""
         h = lambda metodo, ruta, persona, datos=None: self._http(metodo, ruta, tok(persona), datos)  # noqa: E731
         Usuario.objects.filter(pk__in=[func_mop.pk, super_mop.pk]).update(mfa_verificado_en=timezone.now() - timedelta(minutes=1))
 
@@ -140,6 +159,7 @@ class Command(BaseCommand):
         ORIGINAL = {"asunto": "Bache frente a la escuela", "descripcion": "Hace tres semanas que el hueco crece."}
 
         # ---------------------------------------------------------------- crear con datos
+        # CONTROL: VALIDACIÓN DE ENTRADAS -- el formulario de cada tipo define los campos; datos faltantes, de más o mal tipados se rechazan.
         r = h("get", f"/catalogo/tipos-tramite/?institucion={mop.pk}", ana)
         self._paso("el catálogo devuelve el formulario de cada trámite (lista de campos con id, etiqueta, tipo y obligatorio)",
                    r.status_code == 200 and all(isinstance(t["formulario"], list) and t["formulario"] and all({"id", "etiqueta", "tipo", "obligatorio"} <= set(c) for c in t["formulario"])
@@ -187,6 +207,7 @@ class Command(BaseCommand):
             self._paso(f"la base rechaza un contenido que es {nombre} (CHECK), aunque la aplicación fallara", error is not None and "tramite_datos" in str(error), str(error)[:80])
 
         # ---------------------------------------------------------------- motivo por la API
+        # CONTROL: VALIDACIÓN DE ENTRADAS -- rechazar o pedir subsanación exige un motivo real (largo mínimo, no solo espacios).
         h("post", f"/tramites/{tc}/estado/", func_mop, {"estado": "En Tramitacion"})
         fallas = []
         for destino, cuerpo in (("Rechazado", {}), ("Rechazado", {"motivo": "corto"}), ("En Subsanacion", {}), ("En Subsanacion", {"motivo": "   "}),
@@ -208,6 +229,7 @@ class Command(BaseCommand):
         self._paso("el personal ve el motivo y los atributos", next(e for e in h("get", f"/tramites/{tc}/historial/", func_mop).json()["eventos"] if e["motivo"] == pedido)["atributos"] == {"motivo": pedido})
 
         # ---------------------------------------------------------------- motivo en la base (UPDATE directo, sin pasar por la API)
+        # CONTROL: SEGURIDAD POR FILAS (RLS) -- la misma regla del motivo la impone la base, por si alguien saltara la API; el motivo es local a una sola transacción.
         td = crear_en("En Tramitacion")
         pasar = lambda estado: (lambda: Tramite.objects.filter(pk=td).update(estado=estado))  # noqa: E731
         con_funcionario = lambda estado, motivo=None: self._bd(func_mop, [mop.pk], pasar(estado), motivo)  # noqa: E731
@@ -245,6 +267,7 @@ class Command(BaseCommand):
                    error is None and filas == 1 and ev.estado_nuevo == "Aprobado" and ev.atributos == {}, ev.atributos)
 
         # ---------------------------------------------------------------- `datos` fuera de la respuesta a una subsanación
+        # CONTROL: AUDITORÍA INALTERABLE -- el contenido del trámite no se reescribe a escondidas: solo se cambia respondiendo una subsanación.
         te = crear_en("En Tramitacion")
         nuevos = {"asunto": "Cambiado a escondidas"}
         error, _ = self._bd(func_mop, [mop.pk], lambda: Tramite.objects.filter(pk=te).update(datos=nuevos))
@@ -259,6 +282,7 @@ class Command(BaseCommand):
         self._paso("ni el personal al cerrar la subsanación: solo la persona solicitante puede cambiar el contenido", self._dice(error, "contenido") and tramite(tc).datos == ORIGINAL)
 
         # ---------------------------------------------------------------- responder la subsanación (tc está «En Subsanacion»)
+        # CONTROL: AUTORIZACIÓN (PDP) -- solo la persona solicitante responde, y el trámite vuelve a En Tramitación con la respuesta en el historial.
         respuesta = "Adjunto el plano firmado y corrijo la descripción."
         corregido = {"asunto": "Bache frente a la escuela (corregido)", "descripcion": "El hueco ya mide medio metro."}
         ruta = f"/tramites/{tc}/subsanacion/"
@@ -294,6 +318,7 @@ class Command(BaseCommand):
         self._paso("sin `datos`, la respuesta no toca el contenido", r.status_code == 200 and r.json()["estado"] == "En Tramitacion" and tramite(tf).datos == datos_de_ejemplo(tipo_mop.formulario))
 
         # ---------------------------------------------------------------- lo que la persona NO puede hacer directamente en la base
+        # CONTROL: SEGURIDAD POR FILAS (RLS) -- la persona solicitante no cambia por SQL directo estado, datos ni asignación fuera de lo que la regla permite.
         tg = crear_en("En Subsanacion")
         original_g = tramite(tg).datos
         persona = lambda accion, motivo="Motivo suficientemente largo.": self._bd(ana, [], accion, motivo)  # noqa: E731
@@ -314,6 +339,7 @@ class Command(BaseCommand):
         self._paso("ni responder con un contenido que no es un objeto (CHECK)", error is not None and "tramite_datos" in str(error) and tramite(tg).datos == original_g)
 
         # ---------------------------------------------------------------- el personal cierra una subsanación sin respuesta, pero con motivo
+        # CONTROL: VALIDACIÓN DE ENTRADAS -- el personal puede cerrar una subsanación sin respuesta, pero solo con un motivo.
         r = h("post", f"/tramites/{tg}/estado/", func_mop, {"estado": "En Tramitacion"})
         self._paso("el personal no cierra una subsanación sin motivo (400)", r.status_code == 400 and r.json()["codigo"] == "motivo_obligatorio")
         r = h("post", f"/tramites/{tg}/estado/", func_mop, {"estado": "En Tramitacion", "motivo": "La persona no respondió; se retoma el trámite."})
@@ -326,6 +352,7 @@ class Command(BaseCommand):
         self._paso("el evento de creación no lleva motivo", ev.accion == "creacion" and "motivo" not in ev.atributos)
 
         # ---------------------------------------------------------------- el motivo no se arrastra por un UPDATE que no toca el estado (D1)
+        # CONTROL: AUDITORÍA INALTERABLE -- un motivo no se reutiliza en cambios posteriores: cada evento lleva el motivo de su propio cambio.
         th = crear_en("En Tramitacion")
 
         def reasignar_y_rechazar():
@@ -336,6 +363,7 @@ class Command(BaseCommand):
                    self._dice(error, "motivo") and tramite(th).estado == "En Tramitacion", str(error)[:90])
 
         # ---------------------------------------------------------------- un motivo sin contenido real ni caracteres de control (D2)
+        # CONTROL: VALIDACIÓN DE ENTRADAS -- espacios invisibles (duros, de ancho cero, ideográficos) y caracteres de control no cuentan como contenido: se rechazan.
         fallas = []
         for nombre, motivo in (("10 espacios duros (U+00A0)", "\u00a0" * 10), ("10 espacios ideográficos (U+3000)", "\u3000" * 10),
                                ("10 espacios de ancho cero (U+200B)", "\u200b" * 10), ("10 tabulaciones verticales", "\x0b" * 10),
@@ -350,6 +378,7 @@ class Command(BaseCommand):
         self._paso("pero un motivo de varias líneas (salto de línea y tabulación) con letras sí pasa", error is None and filas == 1 and tramite(th).estado == "Rechazado", str(error)[:90])
 
         # ---------------------------------------------------------------- conflicto de interés sobrevenido (D3)
+        # CONTROL: AUTORIZACIÓN (PDP) -- conflicto de interés: quien pidió un trámite y luego entra al personal de la institución no puede decidir sobre el suyo.
         # Una persona que pidió un trámite y DESPUÉS recibe membresía en la institución del trámite: la 012 solo lo impide al crearlo.
         conflicto = self._persona("conflicto")
         t_conflicto = self._token(conflicto)
@@ -384,9 +413,11 @@ class Command(BaseCommand):
         self._paso("y la reasignación por el personal (que no es el solicitante) sigue funcionando", error is None and filas == 1 and tramite(tx).funcionario_asignado_id == super_mop.pk, str(error)[:90])
 
     # ------------------------------------------------------------------ notificaciones (migración 018)
+    # CONTROL: SEGURIDAD POR FILAS (RLS) -- la base genera las notificaciones con un disparador y cada persona ve solo las suyas; la aplicación no las inserta.
 
     @staticmethod
     def _sqlstate(error):
+        """SQLSTATE con el que falló la base (por ejemplo 42501: permiso denegado), o None si no hubo error."""
         causa = getattr(error, "__cause__", None)
         return getattr(causa, "sqlstate", None)
 
@@ -429,11 +460,13 @@ class Command(BaseCommand):
         RESPUESTA = "Adjunto el plano firmado del terreno."
 
         # ---------------------------------------------------------------- una cuenta nueva no tiene nada, y crear un trámite no notifica
+        # Punto de partida: sin notificaciones previas; solo notifican los cambios de un trámite ya creado.
         self._paso("una cuenta nueva no tiene notificaciones", tipos(lola) == [] and tipos(nando) == [])
         t1 = nueva_solicitud()
         self._paso("crear un trámite no genera ninguna (solo notifican los cambios de un trámite ya creado)", tipos(lola) == [] and tipos(nando) == [])
 
         # ---------------------------------------------------------------- cada transición avisa a quien corresponde
+        # Cada cambio de estado avisa al solicitante o al personal que corresponde, y quien actuó no se notifica a sí mismo.
         self._paso("el personal toma el trámite: el solicitante recibe «tramite_en_atencion»", estado(t1, "En Tramitacion").status_code == 200 and tipos(lola) == ["tramite_en_atencion"])
         self._paso("y quien actuó no recibe nada de su propio cambio", tipos(nando) == [])
         self._paso("el personal pide una subsanación: el solicitante recibe «subsanacion_pedida»",
@@ -469,11 +502,13 @@ class Command(BaseCommand):
                                    "tramite_en_atencion", "subsanacion_pedida"], tipos(lola))
 
         # ---------------------------------------------------------------- una transición que la base rechaza no deja notificación (misma transacción)
+        # CONTROL: AUDITORÍA INALTERABLE -- notificación y cambio van en la misma transacción: si la base rechaza el cambio, no queda aviso.
         antes = tipos(lola)
         error, _ = self._bd(nando, [mop.pk], lambda: Tramite.objects.filter(pk=t1).update(estado="En Tramitacion"), "Motivo suficientemente largo.")
         self._paso("un cambio de estado que la base rechaza (Aprobado -> En Tramitacion) no deja ninguna notificación", error is not None and tipos(lola) == antes)
 
         # ---------------------------------------------------------------- por la API: lista, total, no leídas, paginación y formato
+        # CONTROL: VALIDACIÓN DE ENTRADAS -- listado paginado y acotado; solo trae las notificaciones de quien las pide.
         r = h("get", "/notificaciones/", t_lola)
         cuerpo = r.json()
         self._paso("lola lista sus 8 notificaciones, las más recientes primero, con el total y las no leídas",
@@ -494,6 +529,7 @@ class Command(BaseCommand):
         self._paso("la respuesta no se guarda en caché", r["Cache-Control"] == "no-store")
 
         # ---------------------------------------------------------------- una persona no ve ni marca las de otra
+        # CONTROL: SEGURIDAD POR FILAS (RLS) y CONTROL: AUTORIZACIÓN (PDP) -- las notificaciones ajenas no se ven ni se marcan (para la base y la API no existen).
         ajena = primera["id"]
         r = h("get", "/notificaciones/", t_ana)
         self._paso("otra ciudadana no ve ninguna de las de lola en su lista",
@@ -522,6 +558,7 @@ class Command(BaseCommand):
         self._paso("la base fijó la hora de lectura (la de la transacción)", leer_sql(lola, "SELECT leida_en = now() FROM siget.notificacion WHERE id = %s", [ajena]) == [(True,)])
 
         # ---------------------------------------------------------------- lo que la base impone a app_role
+        # CONTROL: SEGURIDAD POR FILAS (RLS) -- permisos por columna: app_role solo lee y marca `leida_en`; no inserta, no borra ni usa la secuencia.
         propia_sin_leer = next(n["id"] for n in cuerpo["resultados"] if n["id"] != ajena)
         error, _ = self._bd(lola, [], lambda: self._cuenta_filas("INSERT INTO siget.notificacion (usuario_id, tipo, tramite_id) VALUES (%s, 'tramite_aprobado', %s)", [lola.pk, t1]))
         self._paso("app_role no puede insertar una notificación (ni para sí misma): solo el disparador", self._sqlstate(error) == "42501", str(error)[:80])
@@ -562,6 +599,7 @@ class Command(BaseCommand):
         self._paso("las de nando no se tocaron por lo que hizo lola", h("get", "/notificaciones/", t_nando).json()["no_leidas"] == 1)
 
         # ---------------------------------------------------------------- sin acceso o con la cuenta no activa no se avisa al personal; al solicitante sí
+        # CONTROL: AUTORIZACIÓN (PDP) -- no se notifica a quien perdió el acceso o tiene la cuenta inactiva (no se le filtra información de trámites).
         rita, sara = self._persona("nota_rita"), self._persona("nota_sara")
         for p in (rita, sara):
             Membresia.objects.create(usuario=p, institucion=mop, rol="funcionario", asignado_por=coord)
@@ -593,6 +631,7 @@ class Command(BaseCommand):
                    r.status_code == 200 and len(tipos(lola)) == antes + 1 and tipos(lola)[-1] == "tramite_aprobado", (r.status_code, tipos(lola)[-2:]))
 
         # ---------------------------------------------------------------- la consulta de fondo no deja decisiones «permitidas»; las escrituras sí
+        # CONTROL: AUDITORÍA INALTERABLE -- el registro de decisiones del PDP no se llena con consultas de fondo, pero sí con cada escritura.
         n0 = len(DECISIONES)
         h("get", "/notificaciones/", t_lola)
         self._paso("la consulta de la campana (GET) no registra decisiones permitidas en el PDP", DECISIONES[n0:] == [], DECISIONES[n0:])
@@ -601,6 +640,7 @@ class Command(BaseCommand):
                    DECISIONES[n0:] == [(lola.pk, "ver_mis_notificaciones", True, "titular_ve_sus_notificaciones")], DECISIONES[n0:])
 
     # ------------------------------------------------------------------ reasignar solo a personal con acceso vigente
+    # CONTROL: AUTORIZACIÓN (PDP) -- un trámite no se reasigna a quien perdió la membresía; el rechazo es el mismo que para cualquier destino inválido (no revela nada).
 
     def _reasignacion_a_revocado(self, mop, tipo_mop, coord, super_mop, ana, func_minsa):
         """A quien se le quitó el acceso (membresía revocada) no se le puede asignar un trámite; el rechazo es el de cualquier destino inválido."""
@@ -634,6 +674,7 @@ class Command(BaseCommand):
         self._paso("la respuesta es la misma que para cualquier destino inválido (personal de otra institución)", r.status_code == 400 and r.json() == rechazo, r.status_code)
 
     # ------------------------------------------------------------------ trámites de la ciudadanía (migración 021)
+    # CONTROL: AUTORIZACIÓN (PDP) y CONTROL: SEGURIDAD POR FILAS (RLS) -- requisitos, constancia y desistimiento: solo la persona solicitante desiste.
 
     def _ciudadania(self, mop, tipo_mop, coordinador, ana, beto, func_mop, super_mop, func_minsa, operador):
         """Requisitos antes de iniciar, constancia de presentación y desistir. Ana desiste de trámites PROPIOS que crea aquí; nada de lo que ya
@@ -671,6 +712,8 @@ class Command(BaseCommand):
                 h("post", f"/tramites/{pk}/estado/", func_mop, cuerpo)
 
         # ---------------------------------------------------------------- requisitos antes de iniciar
+        # CONTROL: VALIDACIÓN DE ENTRADAS y CONTROL: AUTORIZACIÓN (PDP) -- los requisitos de cada tipo los edita solo la coordinación (con versión),
+        # se validan en la API y otra vez en la base, y el catálogo público los publica.
         ruta_tipo = f"/catalogo/institucion/{mop.pk}/tipos/{tipo_mop.pk}/"
         r = h("get", f"/catalogo/tipos-tramite/?institucion={mop.pk}", ana)
         publico = r.json() if r.status_code == 200 else []
@@ -709,6 +752,8 @@ class Command(BaseCommand):
             self._paso(f"la base no deja a {nombre} escribir los requisitos (42501)", error is not None and self._sqlstate(error) == "42501", str(error)[:80])
 
         # ---------------------------------------------------------------- constancia de presentación
+        # CONTROL: SEGURIDAD POR FILAS (RLS) -- la constancia es solo de quien presentó el trámite (otras personas, 404; personal, 403) y no trae datos ajenos;
+        # CONTROL: CABECERAS Y TLS -- se responde con `no-store`.
         pdf = b"%PDF-1.7\n%constancia SIGET\n%%EOF\n"
         datos1 = datos_de_ejemplo(tipo_mop.formulario)
         esperadas = [f["etiqueta"] for f in tipo_mop.formulario if f["id"] in datos1]
@@ -745,6 +790,7 @@ class Command(BaseCommand):
             self._paso("la constancia solo responde a GET (405)", h("post", f"/tramites/{t1}/constancia/", ana, {}).status_code == 405)
 
             # ------------------------------------------------------------ desistir
+            # CONTROL: AUTORIZACIÓN (PDP) y CONTROL: SEGUNDO FACTOR -- desistir exige un segundo factor reciente y solo lo hace la persona solicitante; el motivo se valida; Desistido es final.
             antes_de_desistir = len(DECISIONES)  # solo las de aquí: el resto de la prueba cuenta con las anteriores
             t2 = crear()
             Usuario.objects.filter(pk=ana.pk).update(mfa_verificado_en=timezone.now() - timedelta(minutes=20))
@@ -901,6 +947,7 @@ class Command(BaseCommand):
                    ([(x.status_code, x.json().get("codigo")) for x in rechazos], creados))
 
     def _recorrer(self):
+        """Recorrido principal: acceso, creación, visibilidad por filas, documentos, estados, reasignación e historial; delega los bloques por migración."""
         mop = Institucion.objects.get(nombre="MOP")
         minsa = Institucion.objects.get(nombre="MINSA")
         tipo_mop = TipoTramite.objects.filter(institucion=mop, audiencia="ciudadania", activo=True).order_by("id").first()
@@ -926,6 +973,7 @@ class Command(BaseCommand):
         base_mop, base_minsa = cuantos(func_mop), cuantos(func_minsa)
 
         # ---------------------------------------------------------------- acceso y catálogo
+        # CONTROL: AUTENTICACIÓN -- sin token (401) o con uno de enrolamiento (403) no se accede a la API de trámites.
         self._paso("sin token se responde 401", self._http("get", "/tramites/").status_code == 401)
         enrolar = self._token(ana, tokens.SCOPE_ENROLAR_MFA)
         self._paso("un token de enrolamiento no sirve para la API de trámites", self._http("get", "/tramites/", enrolar).status_code == 403)
@@ -942,6 +990,8 @@ class Command(BaseCommand):
         self._paso("un filtro inválido se rechaza", self._http("get", "/catalogo/tipos-tramite/?institucion=abc", tok(ana)).status_code == 400)
 
         # ---------------------------------------------------------------- crear
+        # CONTROL: AUTORIZACIÓN (PDP) -- plataforma no accede a trámites (la denegación queda registrada) y la ciudadanía crea a su nombre;
+        # el plazo se calcula en días hábiles y app_role no puede ejecutar el escalamiento (solo el rol escalador).
         r = self._http("post", "/tramites/", tok(ana), {"tipo_tramite": tipo_mop.pk, "datos": datos_de_ejemplo(tipo_mop.formulario)})
         cuerpo = r.json()
         self._paso("la ciudadana crea un trámite", r.status_code == 201 and cuerpo["estado"] == "Pendiente", r.status_code)
@@ -982,6 +1032,7 @@ class Command(BaseCommand):
         tramite_beto_minsa = r.json()["id"]
 
         # ---------------------------------------------------------------- quién ve qué (RLS)
+        # CONTROL: SEGURIDAD POR FILAS (RLS) -- la ciudadanía ve lo propio, el personal solo lo de su institución y las consolas de plataforma ningún trámite.
         self._paso("la ciudadana ve solo sus 2 trámites", cuantos(ana) == 2, cuantos(ana))
         self._paso("el funcionario del MOP ve 2 más (los de su institución), no el del MINSA", cuantos(func_mop) == base_mop + 2, f"{base_mop} + 2 esperado, hay {cuantos(func_mop)}")
         self._paso("el funcionario del MINSA ve 1 más (el del MINSA), no los del MOP", cuantos(func_minsa) == base_minsa + 1, f"{base_minsa} + 1 esperado, hay {cuantos(func_minsa)}")
@@ -1015,6 +1066,8 @@ class Command(BaseCommand):
         self._paso("un valor inválido del filtro de escalados se rechaza", self._http("get", "/tramites/?escalados=si", tok(ana)).status_code == 400)
 
         # ---------------------------------------------------------------- documentos adjuntos (PT-8)
+        # CONTROL: CIFRADO y CONTROL: VALIDACIÓN DE ENTRADAS -- el archivo se valida por su contenido (no por la extensión), se sanea el nombre, se guarda cifrado con
+        # ruta generada por el servidor y se entrega como adjunto con su huella; un archivo alterado en disco no se entrega.
         pdf = b"%PDF-1.7\n%verificacion SIGET\n%%EOF\n"
         with tempfile.TemporaryDirectory() as carpeta, override_settings(SIGET_DOCS_KEY=os.urandom(32), SIGET_DOCS_DIR=carpeta):
             def subir(token, nombre, contenido, tramite=tramite_ana):
@@ -1061,6 +1114,7 @@ class Command(BaseCommand):
                        EventoAuditoria.objects.filter(tramite_id=tramite_ana, accion="documento_adjuntado").count() == 1)
 
         # ---------------------------------------------------------------- cambio de estado
+        # CONTROL: AUTORIZACIÓN (PDP) y CONTROL: SEGUNDO FACTOR -- la ciudadanía no cambia el estado; el personal de la institución sí, con segundo factor reciente.
         r = self._http("post", f"/tramites/{tramite_ana}/estado/", tok(ana), {"estado": "En Tramitacion"})
         self._paso("la ciudadana no puede cambiar el estado", r.status_code == 403)
         Usuario.objects.filter(pk=func_mop.pk).update(mfa_verificado_en=timezone.now() - timedelta(minutes=20))
@@ -1098,6 +1152,7 @@ class Command(BaseCommand):
         self._paso("la ciudadanía no inicia solicitudes interinstitucionales", r.status_code == 403)
 
         # ---------------------------------------------------------------- reasignación
+        # CONTROL: AUTORIZACIÓN (PDP) -- solo la supervisión reasigna, y únicamente a personal de la misma institución (no al solicitante ni a otra institución).
         r = self._http("post", f"/tramites/{tramite_ana}/reasignar/", tok(func_mop), {"funcionario_id": func2_mop.pk})
         self._paso("un funcionario no puede reasignar (solo el supervisor)", r.status_code == 403)
         for malo in ({"funcionario_id": func_minsa.pk}, {"funcionario_id": ana.pk}, {"funcionario_id": "x"}, {}):
@@ -1117,6 +1172,7 @@ class Command(BaseCommand):
         self._paso("un estado final no admite más cambios", r.status_code == 403)
 
         # ---------------------------------------------------------------- historial
+        # CONTROL: AUDITORÍA INALTERABLE -- el historial lo escribe la base, con quién actuó y qué cambió.
         r = self._http("get", f"/tramites/{tramite_ana}/historial/", tok(ana))
         eventos = r.json()["eventos"]
         acciones = [e["accion"] for e in eventos]
@@ -1129,23 +1185,31 @@ class Command(BaseCommand):
         self._paso("otra ciudadana recibe 404 al pedir el historial", self._http("get", f"/tramites/{tramite_ana}/historial/", tok(beto)).status_code == 404)
 
         # ---------------------------------------------------------------- contenido del trámite (migración 017)
+        # Bloque delegado: ver `_contenido`.
         self._contenido(mop, tipo_mop, ana, beto, func_mop, super_mop, func_minsa, operador, coordinador, tok)
 
         # ---------------------------------------------------------------- notificaciones (migración 018)
+        # Bloque delegado: ver `_notificaciones`.
         self._notificaciones(mop, tipo_mop, coord, super_mop, ana, operador)
 
         # ---------------------------------------------------------------- reasignar a personal con la membresía revocada (se rechaza)
+        # Bloque delegado: ver `_reasignacion_a_revocado`.
         self._reasignacion_a_revocado(mop, tipo_mop, coord, super_mop, ana, func_minsa)
 
         # ---------------------------------------------------------------- directorio de instituciones (migración 023)
+        # Bloque delegado: ver `_directorio` (el catálogo público no expone instituciones ocultas).
         self._directorio(ana, tok)
 
         # ---------------------------------------------------------------- trámites de la ciudadanía (migración 021)
+        # Bloque delegado: ver `_ciudadania`.
         self._ciudadania(mop, tipo_mop, coordinador, ana, beto, func_mop, super_mop, func_minsa, operador)
         # ---------------------------------------------------------------- mis documentos
+        # Bloque delegado: ver `_mis_documentos`.
         self._mis_documentos(tipo_mop, inter_minsa, ana, beto, func_mop, operador, tok)
 
         # ---------------------------------------------------------------- decisiones registradas
+        # CONTROL: AUDITORÍA INALTERABLE -- cada decisión del PDP, permitida o negada, queda con su política; en producción se escribe por una conexión
+        # aparte, en autocommit, para que una petición revertida no borre el rastro de lo que se intentó.
         negadas = [d for d in DECISIONES if d[2] is False]
         permitidas = [d for d in DECISIONES if d[2] is True]
         self._paso("cada decisión del PDP, permitida o negada, quedó registrada", len(negadas) >= 6 and len(permitidas) >= 8, f"{len(permitidas)} permitidas y {len(negadas)} negadas")
@@ -1162,6 +1226,7 @@ class Command(BaseCommand):
         self._paso("todo se ejecutó como app_role, sin superusuario", usuario_bd == "app_role" and not es_super)
 
     # ------------------------------------------------------------------ mis documentos (lo propio, en una sola lista)
+    # CONTROL: SEGURIDAD POR FILAS (RLS) -- cada persona recibe solo los documentos que ella adjuntó, sin datos del personal ni la huella del archivo.
 
     def _mis_documentos(self, tipo_mop, inter_minsa, ana, beto, func_mop, operador, tok):
         """`GET /tramites/mis-documentos/`: cada persona recibe SOLO los documentos que adjuntó en sus trámites. Crea trámites y documentos propios (se
