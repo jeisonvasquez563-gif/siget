@@ -1,4 +1,6 @@
-"""Configuración solo para las pruebas: define una clave de prueba y reutiliza el resto."""
+"""Configuración solo para las pruebas: define una clave de prueba y reutiliza el resto.
+
+CONTROL: SECRETOS: estos valores son de juguete y solo valen si la variable no existe (`setdefault`); no deben usarse fuera de las pruebas."""
 import os
 
 os.environ.setdefault("SIGET_SECRET_KEY", "clave-solo-para-pruebas-no-usar-en-ningun-entorno")

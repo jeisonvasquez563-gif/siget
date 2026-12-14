@@ -1,9 +1,10 @@
 """Consola de auditoría: solo lectura del registro inalterable.
 
-- Solo el rol de plataforma `auditor` (nivel de aseguramiento 3 y segundo factor reciente): lo decide el PDP.
-- Lee por una conexión PROPIA como `auditor_role` (solo SELECT): esta consola no puede escribir ni borrar nada.
-- Quién audita al auditor: cada consulta pasa por el PDP y queda registrada como una decisión más.
+- CONTROL: AUTORIZACIÓN (PDP): solo el rol de plataforma `auditor` (nivel de aseguramiento 3 y segundo factor reciente): lo decide el PDP.
+- CONTROL: AUDITORÍA INALTERABLE: lee por una conexión PROPIA como `auditor_role` (solo SELECT): esta consola no puede escribir ni borrar nada.
+- CONTROL: AUDITORÍA INALTERABLE: quién audita al auditor: cada consulta pasa por el PDP y queda registrada como una decisión más.
 - Solo se piden columnas concretas (`values`): la base ni siquiera permite al auditor leer hashes ni secretos.
+- CONTROL: SEPARACIÓN DE FUNCIONES: el auditor no tiene otra función en la plataforma ni acceso a trámites; quien opera no se audita a sí mismo.
 """
 from datetime import timedelta
 
@@ -22,10 +23,17 @@ from apps.autorizacion.permisos import autorizar
 from .models import DecisionPdp, EventoAuditoria
 from .serializacion import decision_a_dict, evento_seguridad_a_dict, evento_tramite_a_dict, filtros, paginacion
 
+# CONTROL: AUDITORÍA INALTERABLE: alias de la conexión del auditor (`auditor_role`, solo SELECT), definido en `config/settings.py`
 BD = "auditoria"
 
 
 class _Auditoria(APIView):
+    """Base común de la consola.
+
+    CONTROL: SESIONES Y TOKENS: exige un token de alcance completo.
+    CONTROL: LÍMITES DE TASA: cuota «api» por persona, para que una cuenta (o un token robado) no vacíe la bitácora a fuerza de consultas.
+    La autorización la hace el PDP dentro de cada `get` con la acción de la clase."""
+
     permission_classes = [exige_scope(SCOPE_COMPLETO)]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "api"
@@ -33,18 +41,23 @@ class _Auditoria(APIView):
 
 
 class _Listado(_Auditoria):
+    """Listado paginado y filtrable de una bitácora; las subclases fijan modelo, columnas y filtros permitidos."""
+
     modelo = None
     columnas = ()
     filtros_admitidos = ()
     convertir = None
 
     def get(self, request):
+        # CONTROL: AUTORIZACIÓN (PDP): se decide ANTES de tocar la base; la consulta del auditor también queda registrada
         autorizar(request, self.accion, Recurso(tipo="auditoria"))
+        # CONTROL: VALIDACIÓN DE ENTRADAS: paginación y filtros validados; si alguno es inválido se responde 400 sin consultar
         pagina = paginacion(request.query_params)
         filtro = filtros(request.query_params, self.filtros_admitidos)
         if pagina is None or filtro is None:
             return Response({"codigo": "datos_invalidos", "detalle": "Filtros o paginación inválidos (limite 1 a 100)."}, status=400)
         limite, desplazamiento = pagina
+        # CONTROL: AUDITORÍA INALTERABLE: lectura por la conexión del auditor (solo SELECT); `filtro` viene ya validado
         consulta = self.modelo.objects.using(BD).filter(**filtro)
         total = consulta.count()
         filas = consulta.order_by("-id").values(*self.columnas)[desplazamiento:desplazamiento + limite]
@@ -53,6 +66,8 @@ class _Listado(_Auditoria):
 
 
 class Decisiones(_Listado):
+    """Decisiones del PDP (permitidas y negadas), con el filtro por política y por persona para investigar denegaciones."""
+
     accion = Accion.CONSULTAR_DECISIONES
     modelo = DecisionPdp
     filtros_admitidos = ("resultado", "politica", "accion", "actor")
@@ -61,6 +76,8 @@ class Decisiones(_Listado):
 
 
 class EventosSeguridad(_Listado):
+    """Eventos de autenticación y seguridad. Se piden columnas concretas: no incluye nada que permita reconstruir credenciales."""
+
     modelo = EventoSeguridad
     filtros_admitidos = ("evento", "actor")
     columnas = ("id", "creado_en", "actor_id", "actor__username", "evento", "ip", "detalle")
@@ -68,6 +85,8 @@ class EventosSeguridad(_Listado):
 
 
 class EventosTramites(_Listado):
+    """Bitácora de actuaciones sobre trámites (sin datos personales: solo ids, acción y cambio de estado)."""
+
     modelo = EventoAuditoria
     filtros_admitidos = ("accion", "actor")
     columnas = ("id", "creado_en", "tramite_id", "institucion_id", "actor_id", "actor__username", "accion", "estado_anterior", "estado_nuevo")
@@ -75,9 +94,14 @@ class EventosTramites(_Listado):
 
 
 class Resumen(_Auditoria):
+    """Totales agregados para el panel del auditor: decisiones por política, denegaciones por persona y eventos de seguridad.
+
+    Sirve para ver de un vistazo patrones sospechosos (una persona con muchas denegaciones, una política que niega de más)."""
+
     accion = Accion.CONSULTAR_DECISIONES
 
     def get(self, request):
+        # CONTROL: AUTORIZACIÓN (PDP): misma acción que las decisiones; la decisión queda registrada
         autorizar(request, self.accion, Recurso(tipo="auditoria"))
         desde = timezone.now() - timedelta(hours=24)
         decisiones = DecisionPdp.objects.using(BD)

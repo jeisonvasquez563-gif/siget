@@ -1,3 +1,6 @@
+"""Rutas raíz de la API: cada prefijo pertenece a una app. Aquí no hay lógica de acceso: cada vista lleva su permiso y su decisión del PDP.
+
+CONTROL: AUTORIZACIÓN (PDP): ninguna ruta queda abierta por defecto (`DenegarPorDefecto`); solo `salud/` es pública, y solo informa el estado."""
 from django.urls import include, path
 
 from apps.nucleo.views import salud
