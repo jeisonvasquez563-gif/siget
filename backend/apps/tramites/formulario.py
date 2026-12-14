@@ -4,6 +4,9 @@ El formulario (`tipo_tramite.formulario`) es una lista de campos `{id, etiqueta,
 Lo que llega es JSON hostil por definición: aquí se rechaza todo lo que no sea exactamente lo que el formulario pide y se devuelve
 el contenido normalizado (textos sin espacios en los bordes ni caracteres de control, números y fechas en su forma canónica).
 Los errores van por campo: `{id_del_campo: mensaje}`; los que no son de un campo concreto, bajo la clave `datos`.
+
+Control que implementa: validación de entradas. Lista cerrada de campos y de tipos, topes de largo y de tamaño total, rechazo de caracteres
+de control y de formato (los que ocultan o invierten texto) y mensajes que nunca repiten lo recibido. La base vuelve a comprobar el tamaño.
 """
 import json
 import math
@@ -13,16 +16,19 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 TIPOS = {"texto", "texto_largo", "numero", "fecha", "seleccion"}
+# CONTROL: VALIDACIÓN DE ENTRADAS: topes de tamaño. La base impone 16 384 bytes con un CHECK; aquí se corta antes para responder 400 y no un error opaco.
 TAMANO_BASE_DATOS = 16384  # CHECK de la base (pg_column_size de la columna jsonb)
 TAMANO_MAXIMO_DATOS = 15000  # bytes de JSON que acepta Python: deja margen, porque jsonb pesa distinto que el JSON de texto
 MAX_DEFECTO = {"texto": 200, "texto_largo": 2000}
 MAX_NUMERO_DEFECTO = 10**9
+# CONTROL: VALIDACIÓN DE ENTRADAS: tope de campos por formulario (acota el trabajo de validar y lo que puede guardar un trámite).
 MAX_CAMPOS = 50
 ANIO_MINIMO = 1900
 CLAVE_GENERAL = "datos"
 ZONA_PANAMA = ZoneInfo("America/Panama")
 _FECHA = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 # Formato (Cf) permitido: los unidos de emoji y de escrituras que los necesitan. El resto (bidireccionales, BOM, etc.) se rechaza.
+# Los demás caracteres de formato se rechazan: los bidireccionales invierten el texto que lee el personal y el BOM o el espacio de ancho cero ocultan contenido.
 _FORMATO_PERMITIDO = {"‌", "‍"}
 
 
@@ -72,13 +78,16 @@ def definicion_valida(formulario):
 
 
 def hoy_en_panama(ahora=None):
+    """La fecha de hoy en Panamá: «no futura» se mide con el calendario del país y no con el del servidor (UTC)."""
     return (ahora or datetime.now(ZONA_PANAMA)).astimezone(ZONA_PANAMA).date()
 
 
 def _caracteres_no_permitidos(texto, permitir_saltos):
+    """Verdadero si el texto trae caracteres de control, sustitutos, de uso privado, sin asignar o de formato no permitido, o separadores Unicode de línea."""
     for c in texto:
         if c in "\n\t" and permitir_saltos:
             continue
+        # CONTROL: VALIDACIÓN DE ENTRADAS: se rechaza por categoría Unicode, no por lista de caracteres: así entran las letras de cualquier idioma pero no lo invisible o direccional.
         categoria = unicodedata.category(c)
         if categoria in {"Cc", "Cs", "Co", "Cn"} or (categoria == "Cf" and c not in _FORMATO_PERMITIDO) or c in {"\u2028", "\u2029"}:
             return True
@@ -96,6 +105,7 @@ def _largo_real(texto):
 
 
 def _texto(valor, campo):
+    """Valida y normaliza un campo de texto o de texto largo. Devuelve `(valor, None)` o `(None, mensaje)`; el texto vacío tras limpiar es `""`."""
     if not isinstance(valor, str):
         return None, "Debe ser un texto."
     maximo = int(campo.get("max") or MAX_DEFECTO[campo["tipo"]])
@@ -103,8 +113,10 @@ def _texto(valor, campo):
     if largo:
         valor = valor.replace("\r\n", "\n").replace("\r", "\n")
     valor = valor.strip()
+    # CONTROL: VALIDACIÓN DE ENTRADAS: corte previo a normalizar: la normalización puede acortar o alargar el texto y no debe gastarse trabajo en cadenas enormes (denegación de servicio).
     if len(valor) > maximo * 4:  # antes de normalizar: no se trabaja sobre cadenas enormes
         return None, f"No puede superar los {maximo} caracteres."
+    # NFC: una letra con acento escrita de dos formas Unicode queda igual, y el largo y las comparaciones son consistentes.
     valor = unicodedata.normalize("NFC", valor).strip()
     if not valor:
         return "", None
@@ -145,6 +157,8 @@ def validar_texto_corto(valor, minimo, maximo):
 
 
 def _numero(valor, campo):
+    """Número finito entre 0 y `max` (y entero si el campo lo pide). Los booleanos no cuentan como número."""
+    # CONTROL: VALIDACIÓN DE ENTRADAS: en Python `True` es un entero y el JSON admite NaN e infinito; ninguno de los tres es un número válido para el trámite.
     if isinstance(valor, bool) or not isinstance(valor, (int, float)):
         return None, "Debe ser un número."
     if isinstance(valor, float) and not math.isfinite(valor):
@@ -160,6 +174,8 @@ def _numero(valor, campo):
 
 
 def _fecha(valor, hoy):
+    """Fecha real con el formato AAAA-MM-DD, desde 1900 y no futura. Devuelve la fecha en su forma canónica."""
+    # CONTROL: VALIDACIÓN DE ENTRADAS: la forma se fija con una expresión de dígitos ASCII; sin ella `int()` aceptaría dígitos de otros alfabetos.
     if not isinstance(valor, str) or not _FECHA.fullmatch(valor.strip()):
         return None, "Debe ser una fecha con el formato AAAA-MM-DD."
     try:
@@ -175,6 +191,7 @@ def _fecha(valor, hoy):
 
 
 def _seleccion(valor, campo):
+    """El valor debe ser EXACTAMENTE una de las opciones definidas en el formulario (lista cerrada)."""
     if not isinstance(valor, str):
         return None, "Debe ser una de las opciones."
     valor = valor.strip()
@@ -188,6 +205,7 @@ def validar_datos(formulario, datos, hoy=None):
 
     Un campo opcional vacío (ausente, nulo o texto en blanco) no se guarda. `hoy` (una fecha) es la referencia para «no futura».
     """
+    # Un formulario mal definido no se valida «a medias»: es una falla del catálogo y se lanza `FormularioMalDefinido` (la vista responde 503 y deja un evento).
     problemas = definicion_valida(formulario)
     if problemas:
         raise FormularioMalDefinido("el formulario del tipo de trámite está mal definido: " + "; ".join(problemas))
@@ -196,6 +214,7 @@ def validar_datos(formulario, datos, hoy=None):
     hoy = hoy or hoy_en_panama()
     campos = {c["id"]: c for c in formulario}
     errores, limpios = {}, {}
+    # CONTROL: VALIDACIÓN DE ENTRADAS: los campos que el formulario no tiene se rechazan (no se guarda nada que el tipo no pidió) y el mensaje no repite lo recibido.
     if any(not isinstance(k, str) for k in datos) or set(datos) - set(campos):
         errores[CLAVE_GENERAL] = "Hay campos que este trámite no tiene."  # sin repetir lo recibido
     for identificador, campo in campos.items():
@@ -220,6 +239,7 @@ def validar_datos(formulario, datos, hoy=None):
                 errores[identificador] = "Este campo es obligatorio."
         else:
             limpios[identificador] = limpio
+    # CONTROL: VALIDACIÓN DE ENTRADAS: tope del contenido completo, medido sobre el JSON ya limpio y con margen respecto del CHECK de la base.
     if not errores and len(json.dumps(limpios, ensure_ascii=False).encode()) > TAMANO_MAXIMO_DATOS:
         errores[CLAVE_GENERAL] = "El contenido es demasiado grande."
     return (None, errores) if errores else (limpios, {})

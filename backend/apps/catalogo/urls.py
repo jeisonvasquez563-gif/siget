@@ -1,3 +1,7 @@
+"""Rutas del catálogo: lectura para cualquier persona autenticada y gestión por la coordinación de cada institución (migración 020).
+
+La institución va en la ruta (`<int:institucion>`) y cada vista de gestión la vuelve a autorizar con el PDP: tener un id válido no da acceso.
+"""
 from django.urls import path
 
 from . import vistas, vistas_institucion

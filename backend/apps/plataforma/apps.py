@@ -1,3 +1,4 @@
+"""Registro de la app de las consolas de plataforma en Django."""
 from django.apps import AppConfig
 
 

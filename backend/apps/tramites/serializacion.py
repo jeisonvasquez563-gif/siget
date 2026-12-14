@@ -3,6 +3,9 @@
 Qué se muestra depende de quién mira. La persona que pidió el trámite ve la institución, el estado y las
 fechas (la "unidad responsable" y la fase que reconoce la Ley 83 de 2012, Art. 4 num. 8); el personal de la
 institución ve además los identificadores de las personas y el detalle interno. Nunca se muestra de más.
+
+Controles: minimización de lo que se devuelve según quién mira (privacidad), validación estricta de ids y de paginación, y cálculo del
+plazo en días hábiles de Panamá.
 """
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -16,12 +19,14 @@ ZONA_PANAMA = ZoneInfo("America/Panama")
 
 def entero_positivo(valor):
     """Un entero positivo de verdad: rechaza booleanos, textos, decimales y lo que no cabe en la base."""
+    # CONTROL: VALIDACIÓN DE ENTRADAS: `bool` es subclase de `int` (True valdría 1) y los números gigantes desbordarían el bigint de la base: ambos se rechazan.
     if isinstance(valor, bool) or not isinstance(valor, int) or not 0 < valor <= BIGINT_MAXIMO:
         return None
     return valor
 
 
 def texto(valor):
+    """El valor solo si es un texto; cualquier otro tipo del JSON (número, lista, objeto) se trata como ausente."""
     return valor if isinstance(valor, str) else None
 
 
@@ -31,6 +36,7 @@ def paginacion(parametros):
         crudo = parametros.get(nombre)
         if crudo is None:
             return defecto
+        # CONTROL: VALIDACIÓN DE ENTRADAS: solo dígitos ASCII (sin signo, decimales ni dígitos de otros alfabetos) y dentro de un rango fijo: no existe un límite «infinito».
         if not isinstance(crudo, str) or not crudo.isascii() or not crudo.isdigit():
             return None
         numero = int(crudo)
@@ -72,6 +78,7 @@ def calcular_fecha_limite(ahora, sla_dias, feriados):
 
 
 def esta_vencido(fecha_limite, estado, ahora):
+    """Un trámite está vencido si pasó su fecha límite y aún no tiene resolución final."""
     return fecha_limite is not None and estado not in ESTADOS_FINALES and fecha_limite < ahora
 
 
@@ -80,6 +87,7 @@ def _iso(valor):
 
 
 def tramite_a_dict(tramite, personal, ahora, detalle=False):
+    """Un trámite para la respuesta de la API. `personal` decide cuánto se muestra; `detalle` agrega el contenido y la copia del formulario."""
     datos = {
         "id": tramite.pk,
         "tipo_tramite": {"id": tramite.tipo_tramite_id, "nombre": tramite.tipo_tramite.nombre},
@@ -90,11 +98,13 @@ def tramite_a_dict(tramite, personal, ahora, detalle=False):
         "escalado": tramite.escalado_en is not None,  # superó su plazo y lo atiende la supervisión
         "creado_en": _iso(tramite.creado_en),
     }
+    # CONTROL: PRIVACIDAD: minimización por rol. El personal ve identificadores y sensibilidad; la persona solicitante solo ve si ya tiene a alguien asignado, no quién.
     if personal:
         datos.update(solicitante_id=tramite.solicitante_id, funcionario_asignado_id=tramite.funcionario_asignado_id,
                      sensibilidad=tramite.sensibilidad, escalado_en=_iso(tramite.escalado_en))
     else:
         datos["asignado"] = tramite.funcionario_asignado_id is not None  # quién, no: es dato del personal
+    # CONTROL: PRIVACIDAD: el contenido (`datos`) solo va en el detalle, nunca en el listado.
     if detalle:  # el listado no lleva el contenido (pesa): solo el detalle y la exportación
         datos["datos"] = tramite.datos
         datos["formulario"] = tramite.formulario  # la copia del trámite, no la vigente del tipo: la coordinación puede haberlo cambiado después
@@ -128,6 +138,7 @@ def constancia_a_dict(tramite, documentos, ahora):
 
 
 def _motivo_de(atributos):
+    """El motivo guardado en `atributos`, solo si es un texto (los atributos son JSON libre: no se confía en su forma)."""
     motivo = atributos.get("motivo") if isinstance(atributos, dict) else None
     return motivo if isinstance(motivo, str) else None
 
@@ -136,6 +147,7 @@ def _motivo_para_la_persona(evento):
     """La persona que pidió el trámite lee el motivo solo cuando es para ella: al rechazarlo, al pedirle una subsanación, al cerrarla
     (la respuesta de ella misma o el cierre del personal, ambos En Subsanacion -> En Tramitacion) y al desistir (son sus propias palabras).
     El resto de los motivos son comentarios internos del personal (y texto libre que podría llevar datos de terceros): no se le muestran."""
+    # CONTROL: PRIVACIDAD: la persona solo lee motivos de cambios de estado que le conciernen; los comentarios internos y los de otras acciones no salen.
     if evento.accion != "cambio_estado":
         return None
     destino_para_ella = evento.estado_nuevo in {"Rechazado", "En Subsanacion", "Desistido"}
@@ -150,6 +162,7 @@ def evento_a_dict(evento, personal):
         # Del resto de `atributos` solo se ve el motivo (el personal, todos; la persona, los de las transiciones que le conciernen)
         "motivo": _motivo_de(evento.atributos) if personal else _motivo_para_la_persona(evento),
     }
+    # CONTROL: PRIVACIDAD: el personal ve además quién actuó y los atributos completos; la persona solicitante, ninguno de los dos.
     if personal:
         datos.update(actor_id=evento.actor_id, atributos=evento.atributos)
     return datos

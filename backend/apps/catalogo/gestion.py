@@ -4,12 +4,17 @@ Lo que llega es JSON hostil por definición. Aquí se limpia y se valida TODO an
 (`{"nombre": mensaje, "formulario.2.etiqueta": mensaje, ...}`); la base vuelve a validar (disparador de la migración 020) como segunda barrera.
 La definición del formulario se limpia (se quitan los atributos que no aplican al tipo de campo) y se vuelve a revisar con
 `formulario.definicion_valida`, que es la misma regla con la que después se valida lo que responde la ciudadanía.
+
+Qué amenaza se cierra aquí: la coordinación define formularios que la ciudadanía llena y que su navegador muestra. Por eso la definición es una
+lista cerrada (atributos, tipos y topes fijos), todo texto se limpia como cualquier entrada, y el formulario no puede prometer más de lo que un
+trámite puede guardar. Nada de lo que llegue puede fijar columnas que no son editables (institución, versión, historial).
 """
 import json
 import re
 
 from apps.tramites import formulario as fm
 
+# CONTROL: VALIDACIÓN DE ENTRADAS: listas cerradas y topes fijos para todo lo que puede definir la coordinación (nombre, plazo, campos, opciones, requisitos).
 AUDIENCIAS = ("ciudadania", "institucion", "ambas")
 CAMPOS_EDITABLES = ("nombre", "sla_dias", "audiencia", "formulario", "activo", "requisitos")
 NOMBRE_MIN, NOMBRE_MAX = 3, 150
@@ -45,6 +50,7 @@ _ATRIBUTO = re.compile(r"`(\w+)`")
 
 
 def _es_entero(valor):
+    """Entero de verdad: `bool` no cuenta (en Python `True` es 1)."""
     return isinstance(valor, int) and not isinstance(valor, bool)
 
 
@@ -54,10 +60,12 @@ def _campo(i, crudo, errores, vistos):
     if not isinstance(crudo, dict):
         errores[clave] = "Cada campo debe ser un objeto."
         return None
+    # CONTROL: VALIDACIÓN DE ENTRADAS: lista cerrada de atributos: no se admiten claves arbitrarias que después viajarían al navegador de la ciudadanía.
     if any(not isinstance(k, str) for k in crudo) or set(crudo) - ATRIBUTOS_CAMPO:
         errores[clave] = "El campo tiene atributos que no se admiten."
     limpio = {}
     identificador = crudo.get("id")
+    # CONTROL: VALIDACIÓN DE ENTRADAS: el id sale de una expresión fija: es la clave de las respuestas y un identificador de la interfaz, así que no puede llevar caracteres especiales.
     if not isinstance(identificador, str) or not _ID.fullmatch(identificador):
         errores[f"{clave}.id"] = "Usa minúsculas, números y guion bajo, empezando con una letra (hasta 40 caracteres)."
     elif identificador in vistos:
@@ -70,6 +78,7 @@ def _campo(i, crudo, errores, vistos):
         errores[f"{clave}.etiqueta"] = "Escribe la etiqueta del campo."
         limpio["etiqueta"] = ""
     else:
+        # Las etiquetas pasan por la misma limpieza que cualquier texto: sin caracteres de control ni invisibles, con letra o número y de largo acotado.
         texto, error = fm.validar_texto_corto(etiqueta, 1, ETIQUETA_MAX)
         if error:
             errores[f"{clave}.etiqueta"] = error if etiqueta is not None else "Escribe la etiqueta del campo."
@@ -148,6 +157,7 @@ def _peso_de_las_respuestas(limpio):
 
 def _errores_de_tamano(limpio):
     """Errores de lo que el formulario pesa (la definición) o promete (las respuestas), o `{}`. Va después de las demás reglas."""
+    # CONTROL: VALIDACIÓN DE ENTRADAS: primero lo que pesa la definición misma y después lo que promete (abajo); ninguna de las dos llega al CHECK de la base.
     if len(json.dumps(limpio, ensure_ascii=False, separators=(",", ":")).encode()) > FORMULARIO_TAMANO_MAXIMO:
         return {"formulario": "El formulario es demasiado largo: reduce los campos, las opciones o los textos de ayuda."}
     promesa, otros = _peso_de_las_respuestas(limpio)
@@ -203,6 +213,7 @@ def validar_requisitos(crudo):
     if not isinstance(crudo, dict):
         return None, {"requisitos": "Deben ser un objeto con la descripción, los documentos y lo que pasa después."}
     errores, limpio = {}, {}
+    # CONTROL: VALIDACIÓN DE ENTRADAS: los requisitos admiten solo tres claves; cualquier otra se rechaza.
     if any(not isinstance(k, str) for k in crudo) or set(crudo) - set(CLAVES_REQUISITOS):
         errores["requisitos"] = "Hay datos que no se admiten: solo la descripción, los documentos y lo que pasa después."
     descripcion = _texto_de_requisitos("descripcion", crudo.get("descripcion"), DESCRIPCION_MAX, errores)
@@ -240,6 +251,8 @@ def validar(datos, parcial=False):
     if not isinstance(datos, dict):
         return None, {"datos": "El cuerpo debe ser un objeto."}
     errores = {}
+    # CONTROL: VALIDACIÓN DE ENTRADAS: lista cerrada de columnas editables. `institucion_id`, `version` o el historial no se pueden fijar desde el cuerpo
+    # (asignación masiva): la institución sale de la ruta, que ya autorizó el PDP.
     if any(not isinstance(k, str) for k in datos) or set(datos) - set(CAMPOS_EDITABLES):
         errores["datos"] = "Hay campos que no se pueden indicar ni cambiar: solo el nombre, el plazo, para quién es, el formulario, los requisitos y si está activo."
     if parcial and not set(datos) & set(CAMPOS_EDITABLES):
@@ -290,12 +303,14 @@ def validar(datos, parcial=False):
 
 
 def tipo_a_dict(tipo):
+    """Un tipo de trámite para la consola de la coordinación (con su estado `activo` y su `version`, que la edición debe devolver)."""
     return {"id": tipo.pk, "institucion_id": tipo.institucion_id, "nombre": tipo.nombre, "sla_dias": tipo.sla_dias, "audiencia": tipo.audiencia,
             "formulario": tipo.formulario, "activo": tipo.activo, "version": tipo.version, "requisitos": tipo.requisitos}
 
 
 def cambio_a_dict(cambio):
     """Una fila del historial del catálogo: quién, cuándo y qué (solo lo que cambió; en el alta, la foto de lo creado)."""
+    # CONTROL: PRIVACIDAD: del actor solo el id y el usuario; nunca nombre, cédula ni correo.
     actor = cambio.actor
     return {"id": cambio.pk, "accion": cambio.accion, "creado_en": cambio.creado_en,
             "tipo_tramite": {"id": cambio.tipo_tramite_id, "nombre": cambio.tipo_tramite.nombre},
