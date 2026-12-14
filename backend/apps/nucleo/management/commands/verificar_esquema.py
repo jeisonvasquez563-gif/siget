@@ -1,3 +1,9 @@
+"""Comprueba que cada modelo de dominio tenga en la base todas las columnas que espera (la base es la autoridad).
+
+CONTROL: SEGURIDAD POR FILAS (RLS) -- las políticas, los triggers y los permisos viven en el esquema SQL, no en Django. Si un
+modelo y la tabla divergen (migración SQL sin aplicar, esquema alterado a mano), el ORM podría operar sobre una tabla distinta
+de la que esas protecciones cubren. Solo falta de columnas es error; las columnas de más en la base se informan sin fallar.
+"""
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
@@ -8,6 +14,7 @@ class Command(BaseCommand):
     help = "Compara los modelos con las tablas reales del esquema siget. Falla si falta alguna columna."
 
     def handle(self, *args, **opciones):
+        """Recorre los modelos de dominio, compara con la introspección de la base y falla si falta alguna columna."""
         errores = 0
         with connection.cursor() as cursor:
             for modelo in modelos_de_dominio():

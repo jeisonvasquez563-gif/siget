@@ -2,6 +2,18 @@
 
 Las peticiones pasan por todo el camino real (autenticación, PDP, permisos, servicios, RLS y triggers de PostgreSQL). Las decisiones
 del PDP se capturan en memoria (la tabla es inalterable y esto no debe dejar nada). No deja ningún dato.
+
+Controles que verifica:
+- CONTROL: AUTORIZACIÓN (PDP) -- cada rol de plataforma entra solo a su consola; ninguno ve trámites; quien propone no aprueba
+  (control dual) y quien emite un código no restablece además el segundo factor (separación de funciones).
+- CONTROL: AUTENTICACIÓN -- recuperación de contraseña e invitaciones con códigos de un solo uso, de vida corta, guardados solo como hash
+  y sin enumeración de cuentas; bloqueo y revocación de sesiones por seguridad.
+- CONTROL: SEGUNDO FACTOR -- las acciones de plataforma exigen un segundo factor reciente.
+- CONTROL: SECRETOS -- la consola de secretos registra solo metadatos de la rotación; ninguna respuesta trae valores.
+- CONTROL: AUDITORÍA INALTERABLE -- rotaciones, decisiones y respuestas a solicitudes quedan en registros de solo inserción.
+- CONTROL: SEGURIDAD POR FILAS (RLS) -- las alertas y las solicitudes de datos personales se ven solo con el rol correcto.
+- CONTROL: CIFRADO -- la conexión a la base va por TLS 1.3.
+- CONTROL: DETECCIÓN Y RESPUESTA -- consola de alertas de seguridad y su revisión.
 """
 # Las contraseñas marcadas con «nosec B105» son inválidas a propósito: se envían para comprobar que la API las
 # rechaza (pruebas negativas). Bandit las señala como contraseñas escritas en el código; es un falso positivo revisado.
@@ -30,6 +42,8 @@ CLAVE = "una-frase-larga-y-poco-comun-6402"
 
 
 class _Revertir(Exception):
+    """Señal interna para salir de `transaction.atomic()` y que Django revierta todo."""
+
     pass
 
 
@@ -37,11 +51,13 @@ class Command(BaseCommand):
     help = "Prueba de integración de las consolas de plataforma contra la base real (se revierte al final)."
 
     def _paso(self, nombre, ok, detalle=""):
+        """Registra y muestra el resultado de una comprobación (PASA o FALLA)."""
         self.resultados.append(bool(ok))
         marca = self.style.SUCCESS("PASA ") if ok else self.style.ERROR("FALLA")
         self.stdout.write(f"{marca} {nombre}{(' - ' + str(detalle)) if detalle else ''}")
 
     def handle(self, *args, **opciones):
+        """Ejecuta el recorrido en una transacción que se revierte, con las decisiones del PDP capturadas en memoria."""
         self.resultados, self.decisiones = [], []
         try:
             with transaction.atomic(), mock.patch.object(permisos, "_registrar_decision", lambda actor, accion, recurso, decision: self.decisiones.append((actor, accion.value, decision.permitido))):
@@ -56,12 +72,14 @@ class Command(BaseCommand):
 
     # ------------------------------------------------------------------ ayudas
     def _persona(self, username, rol_plataforma="ninguno", mfa_activo=True):
+        """Crea una persona de prueba con contraseña, nivel 2 y (por omisión) segundo factor activo y verificado."""
         ahora = timezone.now()
         return Usuario.objects.create(username=username, password_hash=contrasenas.hashear(CLAVE), rol_plataforma=rol_plataforma, nivel_aseguramiento=2,
                                       mfa_activo=mfa_activo, mfa_secreto=mfa.cifrar(settings.SIGET_MFA_KEY, mfa.nuevo_secreto()) if mfa_activo else None,
                                       mfa_verificado_en=ahora)
 
     def _llamar(self, usuario, metodo, ruta, datos=None, ahora=None):
+        """Petición a la API real como `usuario` (sesión y token de 5 minutos, segundo factor recién verificado)."""
         ahora = ahora or timezone.now()
         sesion = Sesion.objects.create(usuario=usuario, refresh_hash=tokens.hash_refresh(tokens.nuevo_refresh()), expira_en=ahora + timedelta(minutes=10))
         token = tokens.emitir_access(settings.SIGET_JWT_KEY, usuario.pk, sesion.pk, tokens.SCOPE_COMPLETO, ahora, 300, settings.SIGET_EMISOR)
@@ -74,16 +92,19 @@ class Command(BaseCommand):
         return r
 
     def _publica(self, ruta, datos):
+        """POST sin sesión (rutas públicas: restablecer contraseña, registro por invitación)."""
         r = APIClient().post(ruta, datos, format="json", secure=True, **HOST)
         cache.clear()
         transaction.set_rollback(False)
         return r
 
     def _eventos(self, actor):
+        """Nombres de los eventos de seguridad registrados a nombre de `actor`."""
         return set(EventoSeguridad.objects.filter(actor=actor).values_list("evento", flat=True))
 
     # ------------------------------------------------------------------ recorrido
     def _recorrer(self):
+        """Recorrido de las consolas de plataforma, una sección por control o por consola."""
         ahora = timezone.now()
         ida, idb = self._persona("vp_ident_a", "operador_identidades"), self._persona("vp_ident_b", "operador_identidades")
         ca, cb = self._persona("vp_cat_a", "operador_catalogo"), self._persona("vp_cat_b", "operador_catalogo")
@@ -92,6 +113,8 @@ class Command(BaseCommand):
         inst = Institucion.objects.order_by("id").first()
 
         # ------------------------------------------------------------ quién entra a cada consola
+        # CONTROL: AUTORIZACIÓN (PDP) -- cada operador ve solo su consola, la ciudadanía ninguna y los cinco roles de plataforma no acceden a trámites;
+        # CONTROL: SECRETOS -- las listas de personas no traen hashes ni secretos.
         # Se busca a la persona de prueba con el filtro: en producción hay más personas que las que entran en la primera página
         r = self._llamar(ida, "get", "/plataforma/personas/?q=vp_ana")
         cuerpo = r.json() if r.status_code == 200 else {}
@@ -112,6 +135,8 @@ class Command(BaseCommand):
         self._paso("sin segundo factor reciente se niega y se sugiere reautenticar", r.status_code == 403 and r.json().get("reautenticacion_sugerida") is True, r.status_code)
 
         # ------------------------------------------------------------ recuperación de contraseña
+        # CONTROL: AUTENTICACIÓN -- el código de restablecimiento es de un solo uso, vence a los 15 minutos, solo se guarda su hash y no permite
+        # enumerar cuentas; al usarlo se revocan las sesiones y se levanta el bloqueo, sin desactivar el segundo factor.
         r = self._llamar(ida, "post", f"/plataforma/personas/{ana.pk}/restablecer-contrasena/")
         codigo = r.json().get("codigo_restablecimiento")
         self._paso("el operador emite un código de restablecimiento", r.status_code == 201 and len(codigo or "") == 14, r.status_code)
@@ -152,6 +177,8 @@ class Command(BaseCommand):
         self._paso("emitir un código nuevo invalida el anterior (solo uno vigente)", Restablecimiento.objects.filter(usuario=ana, usado_en__isnull=True).count() == 1)
 
         # ------------------------------------------------------------ invitaciones para crear cuenta (registro por invitación)
+        # CONTROL: AUTENTICACIÓN -- con el registro cerrado o por invitación, solo entra quien tiene un código vigente, de un solo uso y guardado como hash;
+        # CONTROL: AUDITORÍA INALTERABLE -- la base impide alargar la vigencia o borrar invitaciones.
         r = self._llamar(ida, "post", "/plataforma/invitaciones/", {"nota": "verificación"})
         invitacion = r.json().get("codigo_invitacion")
         self._paso("el operador de identidades emite una invitación (se muestra una sola vez, sin caché)",
@@ -205,6 +232,7 @@ class Command(BaseCommand):
             self._paso("la aplicación no puede borrar invitaciones", True)
 
         # ------------------------------------------------------------ separación de funciones sobre el segundo factor
+        # CONTROL: SEGUNDO FACTOR -- quien emite el código de una cuenta no puede además restablecer su segundo factor (ni al revés): evita que una sola persona tome una cuenta ajena.
         r = self._llamar(ida, "post", f"/plataforma/personas/{ana.pk}/restablecer-mfa/")
         self._paso("quien emitió el código no puede además restablecer el segundo factor de la misma cuenta (409)", r.status_code == 409 and r.json()["codigo"] == "conflicto_de_funciones", r.status_code)
         s_ana = Sesion.objects.create(usuario=ana, refresh_hash=tokens.hash_refresh(tokens.nuevo_refresh()), expira_en=ahora + timedelta(hours=1))
@@ -218,6 +246,7 @@ class Command(BaseCommand):
         self._paso("quien restableció el segundo factor no puede emitir el código de esa cuenta (409)", r.status_code == 409 and r.json()["codigo"] == "conflicto_de_funciones", r.status_code)
 
         # ------------------------------------------------------------ control dual: alta de coordinador (identidades)
+        # CONTROL: AUTORIZACIÓN (PDP) -- control dual: quien propone no aprueba, ni en el PDP ni en la base (por si se saltara el backend); sin aprobación no existe la membresía.
         r = self._llamar(ida, "post", "/plataforma/aprobaciones/", {"usuario": "vp_fer", "institucion_id": inst.pk})
         alta = r.json().get("id")
         self._paso("identidades propone el alta de una coordinadora", r.status_code == 201 and alta, r.status_code)
@@ -248,6 +277,7 @@ class Command(BaseCommand):
         self._paso("la decisión debe ser «aprobar» o «rechazar» (400)", self._llamar(idb, "post", f"/plataforma/aprobaciones/{self._llamar(ida, 'post', '/plataforma/aprobaciones/', {'usuario': 'vp_ana', 'institucion_id': inst.pk}).json().get('id')}/resolver/", {"decision": "quizas"}).status_code == 400)
 
         # ------------------------------------------------------------ control dual: alta de institución (catálogo)
+        # CONTROL: AUTORIZACIÓN (PDP) -- el mismo control dual para el catálogo, y cada rol aprueba solo las altas de su tipo.
         r = self._llamar(ca, "post", "/plataforma/aprobaciones/", {"nombre": "Institución de verificación", "tipo": "demostracion"})
         alta_i = r.json().get("id")
         self._paso("catálogo propone una institución nueva", r.status_code == 201 and alta_i, r.status_code)
@@ -262,6 +292,8 @@ class Command(BaseCommand):
         self._paso("el listado muestra solo las altas de su tipo", r.status_code == 200 and all(a["accion"] == "alta_institucion" for a in r.json()["aprobaciones"]) and r.json()["aprobaciones"])
 
         # ------------------------------------------------------------ seguridad: bloquear y revocar
+        # CONTROL: DETECCIÓN Y RESPUESTA -- la respuesta a un incidente: bloquear con motivo, revocar sesiones al instante y desbloquear;
+        # nadie bloquea su propia cuenta y identidades no puede bloquear.
         s_fer = Sesion.objects.create(usuario=fer, refresh_hash=tokens.hash_refresh(tokens.nuevo_refresh()), expira_en=ahora + timedelta(hours=1))
         self._paso("bloquear exige un motivo (400)", self._llamar(seg, "post", f"/plataforma/personas/{fer.pk}/bloquear/", {"motivo": "x"}).status_code == 400)
         r = self._llamar(seg, "post", f"/plataforma/personas/{fer.pk}/bloquear/", {"motivo": "Actividad sospechosa en la cuenta"})
@@ -286,6 +318,8 @@ class Command(BaseCommand):
         self._paso("seguridad ve los eventos recientes", r.status_code == 200 and len(r.json()["eventos"]) > 0)
 
         # ------------------------------------------------------------ secretos
+        # CONTROL: SECRETOS -- el custodio registra la rotación de sus secretos (solo metadatos, nunca el valor) y ninguna respuesta contiene valores;
+        # CONTROL: AUDITORÍA INALTERABLE -- el registro de rotaciones es de solo inserción.
         r = self._llamar(sec, "get", "/plataforma/secretos/")
         estados = {s["id"]: s["estado"] for s in r.json().get("secretos", [])}
         self._paso("el custodio ve el estado de sus 8 secretos", r.status_code == 200 and len(estados) == 8)
@@ -306,6 +340,7 @@ class Command(BaseCommand):
             self._paso("el registro de rotaciones es de solo inserción en la base", True)
 
         # ------------------------------------------------------------ infraestructura
+        # CONTROL: CIFRADO -- la consola de infraestructura confirma la conexión a la base por TLS 1.3 y el vencimiento del certificado; los demás roles no la ven.
         r = self._llamar(inf, "get", "/plataforma/infraestructura/")
         cuerpo = r.json() if r.status_code == 200 else {}
         self._paso("infraestructura ve la salud de la base", r.status_code == 200 and cuerpo["base"]["ok"] is True and cuerpo["base"]["latencia_ms"] >= 0, r.status_code)
@@ -314,6 +349,8 @@ class Command(BaseCommand):
         self._paso("seguridad no ve la infraestructura (403)", self._llamar(seg, "get", "/plataforma/infraestructura/").status_code == 403)
 
         # ------------------------------------------------------------ solicitudes sobre datos personales (PT-15, Ley 81)
+        # CONTROL: AUTORIZACIÓN (PDP) y CONTROL: SEGURIDAD POR FILAS (RLS) -- solo identidades ve y responde las solicitudes, sin datos personales de más,
+        # con segundo factor reciente y sin responder las propias; la base impone el rol de quien responde y normaliza la solicitud al nacer.
         r = self._llamar(ana, "post", "/auth/mis-datos/solicitudes/", {"tipo": "cancelacion", "detalle": "Quiero que borren mi cuenta y mis datos."})
         sol_ana = r.json().get("id") if r.status_code == 201 else None
         self._paso("(preparación) una persona de la ciudadanía envía una solicitud de cancelación", sol_ana is not None, r.status_code)
@@ -403,6 +440,7 @@ class Command(BaseCommand):
                    and any(d[1] == "consultar_solicitudes_datos" and d[2] is False for d in self.decisiones))
 
         # ------------------------------------------------------------ privilegios en la base y registro
+        # CONTROL: AUDITORÍA INALTERABLE -- el catálogo de PostgreSQL confirma qué rol lee, inserta o borra estas tablas; las decisiones y los eventos del recorrido quedan registrados.
         with connection.cursor() as c:
             c.execute("""select r.rolname, has_table_privilege(r.rolname,'siget.restablecimiento','SELECT'), has_table_privilege(r.rolname,'siget.rotacion_secreto','SELECT'),
                          has_table_privilege(r.rolname,'siget.restablecimiento','DELETE'), has_table_privilege(r.rolname,'siget.rotacion_secreto','UPDATE')
@@ -437,6 +475,7 @@ class Command(BaseCommand):
         self._alertas(ana, ida, ca, sec, inf, seg)
 
     # ------------------------------------------------------------------ alertas de seguridad (migración 019, PT-10)
+    # CONTROL: DETECCIÓN Y RESPUESTA -- consola de alertas: quién las ve, quién las revisa y qué impone la base.
     def _alertas(self, ana, ida, ca, sec, inf, seg):
         """Las alertas por la API y por la base, como app_role. `app_role` no puede insertar alertas (solo lo hace siget.detectar_anomalias()
         como detector_role, que aquí no se ejecuta): lo que depende de que haya una alerta usa una real si existe (todo se revierte) y, si no hay
@@ -455,6 +494,7 @@ class Command(BaseCommand):
         n0 = len(self.decisiones)
 
         # ------------------------------------------------------------ quién las ve y cómo
+        # CONTROL: AUTORIZACIÓN (PDP) -- solo seguridad (y el auditor, por su conexión de solo lectura) ve las alertas, con segundo factor reciente y filtros acotados.
         r = self._llamar(seg, "get", "/plataforma/alertas/")
         cuerpo = r.json() if r.status_code == 200 else {}
         self._paso("seguridad lista las alertas, con el total, las abiertas y la paginación",
@@ -484,6 +524,7 @@ class Command(BaseCommand):
         self._paso("el operador sin segundo factor reciente no las ve y se le sugiere reautenticar", r.status_code == 403 and r.json().get("reautenticacion_sugerida") is True, r.status_code)
 
         # ------------------------------------------------------------ quién las revisa
+        # CONTROL: AUTORIZACIÓN (PDP) -- solo el operador de seguridad revisa; el resto recibe 403 exista o no la alerta (no revela cuáles hay).
         revisar = {"estado": "revisada", "nota": "Revisada por la verificación de integración."}
         self._paso("solo el operador de seguridad revisa: el auditor, la ciudadanía y los otros operadores reciben 403, existan o no",
                    all(self._llamar(x, "post", f"/plataforma/alertas/{i}/revisar/", revisar).status_code == 403 for x in (aud, ana, ida, ca, sec, inf) for i in (1, 999999999)))
@@ -494,6 +535,7 @@ class Command(BaseCommand):
                    and any(d[1] == "revisar_alerta" and d[2] is False for d in self.decisiones[n0:]))
 
         # ------------------------------------------------------------ la base: seguridad por filas y permisos
+        # CONTROL: SEGURIDAD POR FILAS (RLS) -- sin el contexto de un operador de seguridad la base no muestra alertas, y la aplicación no puede crearlas ni borrarlas.
         fijar_contexto(ana.pk)
         self._paso("con el contexto de una persona que no es operador de seguridad, la base no muestra ninguna alerta", AlertaSeguridad.objects.count() == 0)
         fijar_contexto(sec.pk)
@@ -523,6 +565,7 @@ class Command(BaseCommand):
         self._paso("ni ejecutar el detector", rechazada_por_la_base("select siget.detectar_anomalias()"))
 
         # ------------------------------------------------------------ la revisión, sobre una alerta real si la hay (todo se revierte)
+        # CONTROL: AUDITORÍA INALTERABLE -- la revisión deja quién la hizo y cuándo; todo se revierte al terminar.
         # Va AL FINAL del método: el UPDATE retiene el bloqueo de la tabla hasta el final de la transacción y el detector (LOCK TABLE ... SHARE
         # ROW EXCLUSIVE) esperaría ese tiempo; así se retiene lo menos posible.
         fijar_contexto(seg.pk)
