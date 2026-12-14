@@ -1,3 +1,7 @@
+"""Rutas de las consolas de plataforma (identidades, catálogo, seguridad, secretos e infraestructura).
+
+Ninguna ruta decide por sí sola quién entra: cada vista llama al PDP con la acción de su función y exige segundo factor reciente.
+"""
 from django.urls import path
 
 from . import vistas

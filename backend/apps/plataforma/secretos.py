@@ -6,6 +6,8 @@ from datetime import date, datetime, timedelta
 from typing import Optional
 
 # id -> (nombre para mostrar, frecuencia recomendada en días, dónde vive)
+# CONTROL: SECRETOS: inventario de lo que debe rotarse y cada cuánto (firma de tokens 90 días; claves de cifrado y contraseñas de la base 180;
+# certificados y clave de Django 365; autoridad certificadora 5 años). Solo nombres y ubicaciones: ningún valor.
 SECRETOS = {
     "jwt": ("Clave de firma de los tokens (JWT)", 90, "podman secret siget-jwt-key"),
     "mfa": ("Clave de cifrado del segundo factor y de las cédulas", 180, "podman secret siget-mfa-key"),
@@ -16,6 +18,7 @@ SECRETOS = {
     "cert_postgres": ("Certificado TLS de PostgreSQL", 365, "podman secrets siget-pg-tls-crt y siget-pg-tls-key"),
     "ca": ("Autoridad certificadora interna", 1825, "/root/siget-ca (VM2) y secreto siget-ca"),
 }
+# CONTROL: SECRETOS: se avisa con 30 días de margen para rotar sin apuro; un secreto vencido es una exposición prolongada de la misma clave.
 AVISO_DIAS = 30  # se marca «por vencer» cuando faltan menos de estos días
 
 
@@ -30,4 +33,5 @@ def estado(ultima: Optional[datetime], frecuencia_dias: int, ahora: datetime) ->
 
 
 def dias_hasta(fecha: date, hoy: date) -> int:
+    """Días que faltan para una fecha (negativo si ya pasó); sirve para avisar el vencimiento del certificado de nginx."""
     return (fecha - hoy).days
