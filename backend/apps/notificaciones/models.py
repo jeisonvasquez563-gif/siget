@@ -1,3 +1,7 @@
+"""Modelo de las notificaciones de cada persona sobre sus trámites.
+
+CONTROL: SEGURIDAD POR FILAS (RLS): la base solo muestra a cada persona las filas suyas; el modelo bloquea además la escritura desde el ORM.
+"""
 from django.db import models
 
 from apps.identidad.models import Usuario
@@ -31,6 +35,7 @@ class Notificacion(ModeloDeEsquema):
         db_table = "notificacion"
 
     def save(self, *args, **kwargs):
+        # CONTROL: AUTORIZACIÓN (PDP): defensa en profundidad; ni un descuido en una vista puede fabricar ni alterar avisos (solo los genera la base)
         raise PermissionError("notificacion la crea la base de datos: la aplicación no inserta ni modifica filas por el ORM")
 
     def delete(self, *args, **kwargs):

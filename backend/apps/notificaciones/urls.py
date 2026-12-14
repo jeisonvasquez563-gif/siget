@@ -1,3 +1,4 @@
+"""Rutas de las notificaciones. Todas operan solo sobre las notificaciones de la persona autenticada; ver `vistas.py`."""
 from django.urls import path
 
 from . import vistas

@@ -26,6 +26,7 @@ from apps.tramites.models import Documento
 from apps.tramites.serializacion import BIGINT_MAXIMO, pagina_de, paginacion
 from apps.tramites.vistas import _error
 
+# CONTROL: VALIDACIÓN DE ENTRADAS: largo máximo del texto de búsqueda: acota el costo del `icontains` y descarta entradas absurdas.
 BUSQUEDA_MAXIMA = 100
 
 
@@ -38,23 +39,32 @@ def documento_propio_a_dict(d):
 
 
 class MisDocumentos(APIView):
+    # Acceso completo: un token de alcance parcial (por ejemplo, el de antes de completar el segundo factor) no sirve aquí.
     permission_classes = [exige_scope(SCOPE_COMPLETO)]
     throttle_classes = [ScopedRateThrottle]
+    # CONTROL: LÍMITES DE TASA: el tope general por persona (`api`), igual que el resto de la API de trámites.
     throttle_scope = "api"
 
     def check_permissions(self, request):
         super().check_permissions(request)
+        # CONTROL: SEGURIDAD POR FILAS (RLS): contexto SOLO con la persona y sin instituciones: aunque atienda trámites, aquí la base no le deja ver
+        # más que lo suyo.
         fijar_contexto(request.user.usuario.pk, ())  # solo la persona: lo propio no depende de ninguna institución
 
     def get(self, request):
         usuario = request.user.usuario
+        # CONTROL: AUTORIZACIÓN (PDP): el recurso es propio por construcción (`solicitante_id` es quien pregunta, nunca un dato de la petición).
         autorizar(request, Accion.VER_DOCUMENTO, Recurso(tipo="documento", solicitante_id=usuario.pk))
+        # CONTROL: VALIDACIÓN DE ENTRADAS: `limite` y `desplazamiento` acotados.
         pagina = paginacion(request.query_params)
         if pagina is None:
             return _error("paginacion_invalida", "limite (1 a 100) y desplazamiento deben ser enteros válidos.", status.HTTP_400_BAD_REQUEST)
         limite, desplazamiento = pagina
+        # Segunda barrera además de la política de la base: solo documentos de trámites de esta persona Y subidos por ella misma (nunca los que sube
+        # el personal).
         consulta = (Documento.objects.filter(tramite__solicitante_id=usuario.pk, subido_por_id=usuario.pk)
                     .select_related("tramite__tipo_tramite", "tramite__institucion").order_by("-creado_en", "-id"))
+        # CONTROL: VALIDACIÓN DE ENTRADAS: la búsqueda se recorta, se limita en largo y no admite caracteres de control; va al ORM como parámetro, nunca como SQL.
         q = request.query_params.get("q")
         if q is not None:
             q = q.strip()
@@ -65,10 +75,12 @@ class MisDocumentos(APIView):
             if q:
                 criterio = (Q(nombre__icontains=q) | Q(tramite__tipo_tramite__nombre__icontains=q) | Q(tramite__institucion__nombre__icontains=q))
                 numero = q.lstrip("#")
+                # `isascii` descarta dígitos de otros alfabetos (`isdigit` los acepta) y el tope evita desbordar el bigint de la base.
                 if numero.isascii() and numero.isdigit() and 0 < int(numero) <= BIGINT_MAXIMO:
                     criterio |= Q(tramite_id=int(numero))  # «36» o «#36»: el número del trámite
                 consulta = consulta.filter(criterio)
         filas = list(consulta[desplazamiento:desplazamiento + limite])
+        # CONTROL: PRIVACIDAD: se listan solo metadatos propios (ver `documento_propio_a_dict`) y la respuesta no se guarda en cachés.
         respuesta = Response(pagina_de([documento_propio_a_dict(d) for d in filas], consulta.count(), limite, desplazamiento))
         respuesta["Cache-Control"] = "no-store"
         return respuesta

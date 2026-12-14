@@ -1,3 +1,9 @@
+"""Rutas de autenticación y de «Mis datos».
+
+Públicas (sin sesión, con tope por IP): `registro`, `configuracion`, `aviso-privacidad`, `instituciones`, `restablecer`, `login`
+y `refresh` (este último exige además la cabecera anti-CSRF y la cookie de refresco). El resto exige un access token y declara
+el scope que acepta. Los límites de tasa, los scopes y las consultas al PDP se declaran en cada vista (`vistas.py` y
+`vistas_derechos.py`), no aquí."""
 from django.urls import path
 
 from . import vistas, vistas_derechos

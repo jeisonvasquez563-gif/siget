@@ -19,13 +19,18 @@ Cuántos bloqueos lleva una cuenta lo calcula el servicio a partir de los evento
 from datetime import datetime, timedelta
 from typing import Optional
 
+# Umbral bajo a propósito: limita la adivinanza en línea de contraseñas y de códigos TOTP sin castigar a quien se equivoca una o
+# dos veces.
 MAX_INTENTOS = 3
+# Escalera de esperas: cada bloqueo seguido dura más, así que el costo de insistir crece mientras el de una persona legítima
+# sigue siendo bajo.
 ESCALONES = (timedelta(minutes=5), timedelta(minutes=15), timedelta(minutes=60))
 DURACION = ESCALONES[0]  # el primer bloqueo
 MEMORIA = timedelta(hours=24)  # los bloqueos más viejos que esto ya no cuentan
 
 
 def esta_bloqueado(bloqueado_hasta: Optional[datetime], ahora: datetime) -> bool:
+    """Verdadero mientras `bloqueado_hasta` siga en el futuro. El bloqueo expira solo: no hace falta que un operador lo levante."""
     return bloqueado_hasta is not None and bloqueado_hasta > ahora
 
 
@@ -38,5 +43,7 @@ def tras_fallo(intentos: int, ahora: datetime, bloqueos_previos: int = 0):
     """Devuelve (nuevos_intentos, bloqueado_hasta). Al bloquear, el contador de intentos vuelve a cero."""
     nuevos = intentos + 1
     if nuevos >= MAX_INTENTOS:
+        # Al bloquear el contador vuelve a cero: pasado el bloqueo hay 3 intentos nuevos, pero `bloqueos_previos` ya subió y la
+        # próxima espera será más larga.
         return 0, ahora + duracion(bloqueos_previos)
     return nuevos, None

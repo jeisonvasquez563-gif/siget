@@ -1,9 +1,15 @@
+"""Modelos del catálogo: instituciones, tipos de trámite (con su formulario y requisitos), su historial de cambios y los feriados.
+
+El catálogo es información pública de las instituciones, no datos de trámites. Sus controles están en la base: el historial de cambios lo
+escribe solo un disparador y no se modifica ni se borra, y nada del catálogo se elimina (se desactiva), para no romper trámites ya presentados.
+"""
 from django.db import models
 
 from apps.nucleo.modelos import ModeloDeEsquema
 
 
 class Institucion(ModeloDeEsquema):
+    """Institución del Estado (real) o de demostración. Nunca se borra: se desactiva."""
     TIPOS = [("real", "Real"), ("demostracion", "Demostración")]
 
     nombre = models.TextField(unique=True)
@@ -19,6 +25,7 @@ class Institucion(ModeloDeEsquema):
 
 
 class TipoTramite(ModeloDeEsquema):
+    """Un trámite que ofrece una institución: plazo en días hábiles, a quién va dirigido, formulario y requisitos. Lo gestiona su coordinación y la base valida cada cambio."""
     institucion = models.ForeignKey(Institucion, on_delete=models.DO_NOTHING, db_column="institucion_id")
     nombre = models.TextField()
     sla_dias = models.IntegerField()
@@ -59,9 +66,12 @@ class CatalogoCambio(ModeloDeEsquema):
     class Meta(ModeloDeEsquema.Meta):
         db_table = "catalogo_cambio"
 
+    # CONTROL: AUDITORÍA INALTERABLE: la aplicación no puede insertar ni modificar el historial; lo escribe solo el disparador de `tipo_tramite`. Así un error o un
+    # abuso del código no puede falsear quién cambió qué. La base lo impone otra vez: app_role solo tiene SELECT sobre esta tabla.
     def save(self, *args, **kwargs):
         raise PermissionError("catalogo_cambio lo escribe la base de datos (disparador de tipo_tramite): la aplicación no inserta por el ORM")
 
+    # CONTROL: AUDITORÍA INALTERABLE: tampoco se borra; además de este bloqueo, un disparador de la base rechaza UPDATE, DELETE y TRUNCATE.
     def delete(self, *args, **kwargs):
         raise PermissionError("catalogo_cambio es de solo inserción: no se borra")
 
