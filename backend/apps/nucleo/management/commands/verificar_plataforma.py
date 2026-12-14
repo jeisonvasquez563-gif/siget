@@ -92,7 +92,8 @@ class Command(BaseCommand):
         inst = Institucion.objects.order_by("id").first()
 
         # ------------------------------------------------------------ quién entra a cada consola
-        r = self._llamar(ida, "get", "/plataforma/personas/")
+        # Se busca a la persona de prueba con el filtro: en producción hay más personas que las que entran en la primera página
+        r = self._llamar(ida, "get", "/plataforma/personas/?q=vp_ana")
         cuerpo = r.json() if r.status_code == 200 else {}
         crudo = json.dumps(cuerpo)
         self._paso("identidades lista las personas", r.status_code == 200 and any(p["usuario"] == "vp_ana" for p in cuerpo.get("personas", [])), r.status_code)

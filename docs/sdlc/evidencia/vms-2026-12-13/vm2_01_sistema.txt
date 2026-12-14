@@ -1,0 +1,52 @@
+# VM2 (db-server): sistema, hardware, discos y SELinux
+# 2026-12-13 14:06:31  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm2 01_sistema.sh
+== hostnamectl
+ Static hostname: db-server
+       Icon name: computer-vm
+         Chassis: vm 🖴
+  Virtualization: vmware
+Operating System: Rocky Linux 9.9 (Blue Onyx)
+     CPE OS Name: cpe:/o:rocky:rocky:9::baseos
+          Kernel: Linux 5.14.0-741.28.1.el9_9.x86_64
+    Architecture: x86-64
+ Hardware Vendor: VMware, Inc.
+  Hardware Model: VMware Virtual Platform
+Firmware Version: 6.00
+
+== Sistema operativo
+VERSION_ID="9.9"
+PRETTY_NAME="Rocky Linux 9.9 (Blue Onyx)"
+
+== Kernel y tiempo encendido
+5.14.0-741.28.1.el9_9.x86_64
+ 14:06:33 up 6 min,  0 users,  load average: 0.12, 0.10, 0.05
+
+== CPU y memoria
+CPU(s):                                   2
+CPU(s) del nodo NUMA 0:                   0,1
+               total        used        free      shared  buff/cache   available
+Mem:           3.5Gi       586Mi       2.8Gi        16Mi       452Mi       3.0Gi
+Swap:          3.0Gi          0B       3.0Gi
+
+== Discos
+NAME          SIZE TYPE FSTYPE      MOUNTPOINTS
+sr0           2.4G rom  iso9660     
+nvme0n1        80G disk             
+├─nvme0n1p1     1G part xfs         /boot
+└─nvme0n1p2    79G part LVM2_member 
+  ├─rlm-root 51.1G lvm  xfs         /
+  ├─rlm-swap    3G lvm  swap        [SWAP]
+  └─rlm-home 24.9G lvm  xfs         /home
+
+S.ficheros           Tamaño Usados  Disp Uso% Montado en
+/dev/mapper/rlm-root    52G   3.1G   49G   6% /
+/dev/nvme0n1p1         960M   461M  500M  49% /boot
+/dev/mapper/rlm-home    25G   735M   25G   3% /home
+
+== SELinux
+Enforcing
+Loaded policy name:             targeted
+Current mode:                   enforcing
+Max kernel policy version:      33
+# código de salida: 0

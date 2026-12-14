@@ -1,0 +1,42 @@
+# VM2 (db-server): tablas, seguridad por filas y roles de la base
+# 2026-12-13 14:06:58  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm2 v2_06_base.sh
+== Tablas del esquema siget (filas aproximadas, RLS activo/forzado)
+       tabla       | filas | rls | rls_forzado 
+-------------------+-------+-----+-------------
+ alerta_seguridad  |     4 | t   | f
+ aprobacion        |    24 | f   | f
+ catalogo_cambio   |    35 | t   | f
+ decision_pdp      |  5596 | f   | f
+ documento         |     4 | t   | f
+ evento_auditoria  |   383 | t   | f
+ evento_seguridad  |  1320 | f   | f
+ feriado           |    -1 | f   | f
+ institucion       |    12 | f   | f
+ invitacion        |    -1 | f   | f
+ membresia         |     5 | f   | f
+ notificacion      |    54 | t   | f
+ perfil            |    10 | f   | f
+ restablecimiento  |    21 | f   | f
+ rotacion_secreto  |    -1 | f   | f
+ sesion            |   595 | f   | f
+ solicitud_derecho |     0 | f   | f
+ tipo_tramite      |    32 | f   | f
+ tramite           |   144 | t   | f
+ transicion        |     5 | f   | f
+ usuario           |    55 | f   | f
+(21 rows)
+
+== Roles de la base (sin contrasenas)
+       rol       | superusuario | puede_entrar | salta_rls | limite 
+-----------------+--------------+--------------+-----------+--------
+ app_role        | f            | t            | f         |     20
+ auditor_role    | f            | t            | f         |      5
+ checkpoint_app  | f            | f            | f         |     -1
+ detector_role   | f            | t            | f         |      2
+ escalador_role  | f            | t            | f         |      2
+ pgadmin_lectura | f            | t            | f         |     -1
+ postgres        | t            | t            | t         |     -1
+ siget_owner     | f            | f            | f         |     -1
+(8 rows)
+# código de salida: 0

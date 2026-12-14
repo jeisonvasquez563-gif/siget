@@ -1,0 +1,67 @@
+# VM2 (db-server): politicas RLS y disparadores de integridad
+# 2026-12-13 14:07:03  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm2 v2_07_politicas.sh
+== Politicas de seguridad por filas (RLS)
+      tabla       |             politica             | operacion |    roles     
+------------------+----------------------------------+-----------+--------------
+ alerta_seguridad | alerta_revisar_operador          | UPDATE    | app_role
+ alerta_seguridad | alerta_ver_auditor               | SELECT    | auditor_role
+ alerta_seguridad | alerta_ver_operador              | SELECT    | app_role
+ catalogo_cambio  | catalogo_cambio_ver_auditor      | SELECT    | auditor_role
+ catalogo_cambio  | catalogo_cambio_ver_coordinacion | SELECT    | app_role
+ documento        | documento_adjuntar               | INSERT    | app_role
+ documento        | documento_ver                    | SELECT    | app_role
+ evento_auditoria | evento_insertar                  | INSERT    | app_role
+ evento_auditoria | evento_ver_auditor               | SELECT    | auditor_role
+ evento_auditoria | evento_ver_institucion           | SELECT    | app_role
+ evento_auditoria | evento_ver_solicitante           | SELECT    | app_role
+ notificacion     | notificacion_marcar              | UPDATE    | app_role
+ notificacion     | notificacion_ver                 | SELECT    | app_role
+ tramite          | tramite_cambiar                  | UPDATE    | app_role
+ tramite          | tramite_crear                    | INSERT    | app_role
+ tramite          | tramite_desistir                 | UPDATE    | app_role
+ tramite          | tramite_responder_subsanacion    | UPDATE    | app_role
+ tramite          | tramite_ver                      | SELECT    | app_role
+(18 rows)
+
+== Disparadores de integridad (inalterabilidad, control dual, validaciones)
+       tabla       |             disparador             
+-------------------+------------------------------------
+ alerta_seguridad  | alerta_sin_borrado
+ alerta_seguridad  | alerta_sin_truncate
+ alerta_seguridad  | alerta_valida_cambio
+ catalogo_cambio   | catalogo_cambio_inalterable
+ catalogo_cambio   | catalogo_cambio_sin_truncate
+ decision_pdp      | decision_inmutable
+ documento         | documento_sin_cambios
+ documento         | documento_valida_insercion
+ evento_auditoria  | auditoria_inmutable
+ evento_auditoria  | auditoria_sin_truncate
+ evento_seguridad  | evento_seguridad_inmutable
+ evento_seguridad  | evento_seguridad_sin_truncate
+ invitacion        | invitacion_valida_uso
+ membresia         | institucion_activa_membresia
+ membresia         | membresia_valida_rol_plataforma
+ notificacion      | notificacion_valida_lectura
+ perfil            | perfil_sella_actualizacion
+ perfil            | perfil_sella_alta
+ rotacion_secreto  | rotacion_secreto_inmutable
+ rotacion_secreto  | rotacion_secreto_sin_truncate
+ solicitud_derecho | solicitud_derecho_valida_alta
+ solicitud_derecho | solicitud_derecho_valida_respuesta
+ tipo_tramite      | institucion_activa_tipo
+ tipo_tramite      | tipo_tramite_registra
+ tipo_tramite      | tipo_tramite_valida
+ tramite           | tramite_audita_estado
+ tramite           | tramite_copia_formulario
+ tramite           | tramite_formulario_inmutable
+ tramite           | tramite_genera_notificaciones
+ tramite           | tramite_limpia_motivo
+ tramite           | tramite_valida_datos
+ tramite           | tramite_valida_inicio
+ tramite           | tramite_valida_solicitante
+ tramite           | tramite_valida_tipo_activo
+ tramite           | tramite_valida_transicion
+ usuario           | usuario_valida_membresias
+(36 rows)
+# código de salida: 0

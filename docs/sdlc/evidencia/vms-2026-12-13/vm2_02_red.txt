@@ -1,0 +1,48 @@
+# VM2 (db-server): red, puertos y firewall
+# 2026-12-13 14:06:36  jeiva@Jeison  C:\Users\jeiva\Desktop\siget-directorio
+$ bash C:/Users/jeiva/AppData/Local/Temp/capvms/vm.sh vm2 02_red.sh
+== Interfaces
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+ens160           UP             192.168.159.138/24 fe80::20c:29ff:fe99:1eb4/64 
+ens224           UP             192.168.100.20/24 
+tailscale0       UNKNOWN        100.120.115.100/32 fd7a:115c:a1e0::d738:7365/128 fe80::dd16:4d02:8fdf:1fd9/64 
+
+== Rutas
+default via 192.168.159.2 dev ens160 proto dhcp src 192.168.159.138 metric 100 
+192.168.100.0/24 dev ens224 proto kernel scope link src 192.168.100.20 metric 101 
+192.168.159.0/24 dev ens160 proto kernel scope link src 192.168.159.138 metric 100 
+
+== Puertos en escucha (TCP)
+State  Recv-Q Send-Q                          Local Address:Port  Peer Address:PortProcess                                
+LISTEN 0      128                                   0.0.0.0:22         0.0.0.0:*    sshd
+LISTEN 0      128                            192.168.100.20:5433       0.0.0.0:*    pasta.avx2
+LISTEN 0      4096               100.120.115.100%tailscale0:61326      0.0.0.0:*    tailscaled
+LISTEN 0      128                                      [::]:22            [::]:*    sshd
+LISTEN 0      4096   [fd7a:115c:a1e0::d738:7365]%tailscale0:53976         [::]:*    tailscaled
+
+== Firewall (firewalld)
+public
+  interfaces: ens160 ens224
+public (active)
+  target: default
+  icmp-block-inversion: no
+  interfaces: ens160 ens224
+  sources: 
+  services: dhcpv6-client ssh
+  ports: 
+  protocols: 
+  forward: yes
+  masquerade: no
+  forward-ports: 
+  source-ports: 
+  icmp-blocks: 
+  rich rules: 
+	rule family="ipv4" source address="192.168.100.10/32" port port="5433" protocol="tcp" accept
+
+== Tailscale (solo este nodo)
+1.104.7
+100.120.115.100  siget-db-server  jeisonvasquez563@  linux  -  
+
+# Health check:
+No serve config
+# código de salida: 0
