@@ -1,3 +1,4 @@
+"""Rutas del equipo de la institución y sus indicadores. Cada vista autoriza con el PDP; la coordinación gestiona, la supervisión consulta."""
 from django.urls import path
 
 from . import vistas, vistas_indicadores

@@ -1,3 +1,4 @@
+"""Configuración de la app de auditoría (bitácoras inalterables y su consola de lectura)."""
 from django.apps import AppConfig
 
 

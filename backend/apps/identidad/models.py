@@ -1,3 +1,12 @@
+"""Modelos de identidad: la persona con sus atributos de sujeto, sus roles en instituciones y los datos personales.
+
+Son los atributos que el PDP usa para decidir (`identidad.sujeto.construir_sujeto`). Las tablas las crea y protege la base de datos;
+estos modelos solo las mapean.
+
+CONTROL: SEPARACIÓN DE FUNCIONES: el rol de plataforma y las membresías de institución son excluyentes (lo impone la base) y nadie se
+asigna roles a sí mismo.
+CONTROL DUAL: `Aprobacion` registra quién propone y quién aprueba cada alta.
+"""
 from django.db import models
 
 from apps.catalogo.models import Institucion
@@ -5,7 +14,10 @@ from apps.nucleo.modelos import ModeloDeEsquema
 
 
 class Usuario(ModeloDeEsquema):
-    """Persona con sus atributos de sujeto (ABAC). Todavía no es el modelo de autenticación de Django."""
+    """Persona con sus atributos de sujeto (ABAC). Todavía no es el modelo de autenticación de Django.
+
+    CONTROL: AUTORIZACIÓN (PDP): `estado_cuenta`, `nivel_aseguramiento`, `rol_plataforma` y `mfa_verificado_en` son los atributos que el PDP
+    lee en cada petición. La contraseña se guarda solo como hash (Argon2, ver `settings.PASSWORD_HASHERS`), nunca en claro."""
 
     ESTADOS_CUENTA = [("activa", "Activa"), ("bloqueada", "Bloqueada"), ("suspendida", "Suspendida")]
     ROLES_PLATAFORMA = [
@@ -22,7 +34,9 @@ class Usuario(ModeloDeEsquema):
     password_hash = models.TextField()
     nivel_aseguramiento = models.SmallIntegerField(default=1)
     estado_cuenta = models.TextField(choices=ESTADOS_CUENTA, default="activa")
+    # CONTROL: SEPARACIÓN DE FUNCIONES: un rol de plataforma excluye cualquier membresía en instituciones (lo impone la base)
     rol_plataforma = models.TextField(choices=ROLES_PLATAFORMA, default="ninguno")
+    # CONTROL: SESIONES Y TOKENS: cuándo se verificó el segundo factor por última vez; el PDP lo compara con la ventana «reciente»
     mfa_verificado_en = models.DateTimeField(null=True, blank=True)
     # Segundo factor y bloqueo por intentos (migración 004). El secreto TOTP se guarda CIFRADO.
     mfa_secreto = models.TextField(null=True, blank=True)
@@ -41,7 +55,10 @@ class Usuario(ModeloDeEsquema):
 
 
 class MembresiasVigentes(models.Manager):
-    """Solo las membresías no revocadas: todo el código que decide accesos usa este manager, así una revocación surte efecto al instante."""
+    """Solo las membresías no revocadas: todo el código que decide accesos usa este manager, así una revocación surte efecto al instante.
+
+    CONTROL: AUTORIZACIÓN (PDP): como filtra por defecto, un olvido no deja viva una membresía quitada; para ver las revocadas hay que
+    pedirlo expresamente con `Membresia.todas`."""
 
     def get_queryset(self):
         return super().get_queryset().filter(revocada_en__isnull=True)
@@ -51,6 +68,8 @@ class Membresia(ModeloDeEsquema):
     """Rol de una persona dentro de una institución. Nadie se asigna a sí mismo (lo impone la base).
 
     Quitar a alguien no borra la fila: se REVOCA (migración 011) y queda quién dio el acceso y quién lo quitó.
+    CONTROL: SEPARACIÓN DE FUNCIONES: `asignado_por` y `revocada_por` dejan constancia de quién gestionó a quién (la coordinación a su
+    personal, nunca a sí misma). CONTROL: AUDITORÍA INALTERABLE: como no se borra, el historial de accesos se conserva.
     `Membresia.objects` devuelve solo las vigentes; `Membresia.todas`, también las revocadas.
     """
 
@@ -78,7 +97,9 @@ class Membresia(ModeloDeEsquema):
 
 
 class Aprobacion(ModeloDeEsquema):
-    """Control dual: quien propone un alta no puede aprobarla (lo impone la base)."""
+    """Control dual: quien propone un alta no puede aprobarla (lo impone la base).
+
+    CONTROL DUAL: `propuesto_por` y `aprobado_por` deben ser personas distintas; el PDP lo niega (`_control_dual`) y la base lo rechaza."""
 
     ACCIONES = [("alta_institucion", "Alta de institución"), ("alta_coordinador", "Alta de coordinador")]
     ESTADOS = [("pendiente", "Pendiente"), ("aprobada", "Aprobada"), ("rechazada", "Rechazada")]

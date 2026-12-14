@@ -1,3 +1,4 @@
+"""Configuración de la app de identidad (personas, membresías, equipo de cada institución)."""
 from django.apps import AppConfig
 
 
